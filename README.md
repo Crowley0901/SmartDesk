@@ -1,0 +1,56 @@
+# SmartDesk | Explainable Support Triage
+An AI-assisted portfolio project demonstrating a service desk with a completely local, free NLP engine. It turns descriptions into category and priority suggestions, retrieves sourceable knowledge-base articles, and tracks human decisions in SQLite. It does not call an external LLM or require an API key.
+
+## Run locally
+Python 3.12:
+```bash
+python -m venv .venv
+# Windows: .venv\Scripts\activate
+# macOS/Linux: source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m uvicorn app:app --reload
+```
+Open http://127.0.0.1:8000. Sample incidents appear automatically. Create a ticket to see the suggested triage, open knowledge-base matches, then change category, priority, status or assignee and add a note.
+
+## Architecture
+```mermaid
+flowchart LR
+ T[Ticket text and impact] --> V[TF-IDF vectorizer]
+ V --> C[Cosine similarity]
+ C --> A[Category and KB matches]
+ T --> P[Impact and security rules]
+ P --> H[Human review]
+ A --> H
+ H --> DB[SQLite + event history]
+ DB --> UI[Support dashboard]
+```
+
+- scikit-learn TF-IDF vectorization and cosine similarity against ten curated articles and fifteen examples.
+- Explicit security and impact rules; no generated answers or external calls.
+- Similarity scores explain retrieval but are not calibrated confidence probabilities.
+- Human override preserves the original recommendation and records activity.
+- OpenAPI docs at /docs.
+
+## Tests
+```bash
+python -m unittest discover -s tests -v
+```
+Includes category, priority, unknown-query and knowledge-source tests, plus persistent ticket lifecycle and audit checks. GitHub Actions runs the suite on push. Optional Docker: `docker build -t smartdesk .` and `docker run --rm -p 8000:8000 smartdesk`.
+
+## Limitations
+This educational demo uses a small English-only corpus and should never be relied upon for real security incidents or production support. It may misclassify unfamiliar terms; human review is required. All tickets and users are fictional and the demo has no production authentication or multi-tenant isolation. Do not enter private or sensitive information. Future work: larger labeled evaluation set, calibration, secure accounts, full-text search, multilingual support, and service-level monitoring. Ephemeral hosts may reset the demo database.
+
+### Browser integration checks
+The separate GitHub Actions browser job installs Chromium, starts the API with a temporary SQLite database, and exercises the real UI. It also captures desktop and mobile screenshots.
+
+To run locally:
+```bash
+python -m pip install -r requirements-browser.txt
+python -m playwright install chromium
+python -m unittest discover -s e2e -v
+```
+
+Browser checks were authored but remain pending until they execute in a supported Chromium environment. See the repository's Actions tab for actual results. No paid platform or service is required for local execution.
+
+### Optional free online demo
+A free Render web service can run the FastAPI app with build command `pip install -r requirements.txt` and start command `uvicorn app:app --host 0.0.0.0 --port $PORT`. Select the Free instance only. The free service has limitations and may sleep; local SQLite records can reset. Do not use sensitive real support tickets. Deployment has not been verified yet.
