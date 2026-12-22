@@ -1,6 +1,8 @@
 # SmartDesk | Explainable Support Triage
 An AI-assisted portfolio project demonstrating a service desk with a completely local, free NLP engine. It turns descriptions into category and priority suggestions, retrieves sourceable knowledge-base articles, and tracks human decisions in SQLite. It does not call an external LLM or require an API key.
 
+**[Launch the live SmartDesk demo](https://smartdesk-f25s.onrender.com)** · Fictional data; the free service may take a moment to wake up.
+
 ## Screenshots
 
 Captured from the running application by the [automated browser tests](https://github.com/Crowley0901/SmartDesk/actions/runs/50920377604); all records are fictional.
@@ -61,4 +63,4 @@ python -m unittest discover -s e2e -v
 The desktop and mobile browser checks passed in [GitHub Actions](https://github.com/Crowley0901/SmartDesk/actions). See the workflow for current results. No paid platform or service is required for local execution.
 
 ### Optional free online demo
-A free Render web service can run the FastAPI app with build command `pip install -r requirements.txt` and start command `uvicorn app:app --host 0.0.0.0 --port $PORT`. Select the Free instance only. The free service has limitations and may sleep; local SQLite records can reset. Do not use sensitive real support tickets. Deployment has not been verified yet.
+A free Render web service can run the FastAPI app with build command `pip install -r requirements.txt` and start command `uvicorn app:app --host 0.0.0.0 --port $PORT`. Select the Free instance only. The free service has limitations and may sleep; local SQLite records can reset. Do not use sensitive real support tickets. The public deployment is hosted on Render using the repository Dockerfile.
