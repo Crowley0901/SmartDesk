@@ -2,6 +2,12 @@
 
 **Alpha 1 · AI-assisted local portfolio project.** A service desk for fictional internal support incidents with explainable English/Spanish triage, auditable human decisions, and service-level clocks. The original public SmartDesk v1 remains unchanged.
 
+## Verified browser screenshots
+
+![Incident lifecycle](docs/screenshots/incident-lifecycle.png)
+
+[Mobile Spanish triage](docs/screenshots/mobile-triage.png) · captured from the successful hosted browser test run with fictional data.
+
 ## What problem does it solve?
 
 Support teams must acknowledge requests, route them, manage handoffs and resolve issues against deadlines. A classification suggestion alone cannot deliver that workflow. SmartDesk stores the original recommendation, a controlled ticket lifecycle, agent decisions and immutable initial deadlines, so the application can surface overdue work without rewriting history.
@@ -99,7 +105,7 @@ python -m playwright install chromium
 python -m unittest discover -s e2e -v
 ```
 
-23 local API/service/NLP tests passed, covering creation retries, concurrent action conflict, state transitions, clock boundary, escalation, immutable deadlines, human override and bilingual retrieval. Two browser workflows are configured: desktop lifecycle and mobile Spanish triage. Local Chromium was unavailable; the separate Actions browser job will verify them on a hosted runner.
+23 local API/service/NLP tests passed, covering creation retries, concurrent action conflict, state transitions, clock boundary, escalation, immutable deadlines, human override and bilingual retrieval. Two browser workflows are configured: desktop lifecycle and mobile Spanish triage. Local Chromium was unavailable. [GitHub Actions](https://github.com/Crowley0901/SmartDesk/actions/runs/51398704746) passed all 23 API/service/NLP tests and both browser workflows after adding explicit accessible action-control labels.
 
 ## Scope and next milestones
 
