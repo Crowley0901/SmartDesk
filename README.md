@@ -1,5 +1,5 @@
 # SmartDesk | Explainable Support Triage
-An AI-assisted portfolio project demonstrating a service desk with a completely local, free NLP engine. It turns descriptions into category and priority suggestions, retrieves sourceable knowledge-base articles, and tracks human decisions in SQLite. It does not call an external LLM or require an API key.
+A portfolio project demonstrating a service desk with a completely local, free NLP engine. It turns descriptions into category and priority suggestions, retrieves sourceable knowledge-base articles, and tracks human decisions in SQLite. It runs locally without an API key.
 
 **[Launch the live SmartDesk demo](https://smartdesk-f25s.onrender.com)** · Fictional data; the free service may take a moment to wake up.
 
