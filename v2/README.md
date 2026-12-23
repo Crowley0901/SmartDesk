@@ -1,6 +1,6 @@
 # SmartDesk v2 | Service Operations
 
-**Alpha 1 · AI-assisted local portfolio project.** A service desk for fictional internal support incidents with explainable English/Spanish triage, auditable human decisions, and service-level clocks. The original public SmartDesk v1 remains unchanged.
+**Alpha 1 · Local portfolio project.** A service desk for fictional internal support incidents with explainable English/Spanish triage, auditable human decisions, and service-level clocks. The original public SmartDesk v1 remains unchanged.
 
 ## Verified browser screenshots
 
@@ -76,7 +76,7 @@ These are fictional policies, not contractual industry standards. Both clocks ar
 
 ### Local NLP
 
-The ten curated English/Spanish KB documents define keyword retrieval via TF-IDF/cosine similarity. Low similarity or ambiguous category margin returns General and an abstention flag; impact/security phrase rules are explicit. The UI retains article IDs and conservative guidance. No LLM, external API, paid key or claim of calibrated confidence.
+The ten curated English/Spanish KB documents define keyword retrieval via TF-IDF/cosine similarity. Low similarity or ambiguous category margin returns General and an abstention flag; impact/security phrase rules are explicit. The UI retains article IDs and conservative guidance. No external API or paid key; similarity is not calibrated confidence.
 
 ```sh
 python -m desk.evaluate
