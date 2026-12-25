@@ -3,6 +3,10 @@ A portfolio project demonstrating a service desk with a completely local, free N
 
 **[Launch the live SmartDesk demo](https://smartdesk-f25s.onrender.com)** · Fictional data; the free service may take a moment to wake up.
 
+## In development: SmartDesk v2
+
+[Service Operations alpha](v2/README.md) extends this demo with a controlled incident lifecycle, SLA deadlines, persistent escalation inbox, local delivery, concurrent action protection and bilingual triage. It is a separate local app; the original live demo remains unchanged.
+
 ## Screenshots
 
 Captured from the running application by the [automated browser tests](https://github.com/Crowley0901/SmartDesk/actions/runs/50920377604); all records are fictional.

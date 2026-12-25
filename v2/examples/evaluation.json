@@ -1,0 +1,18 @@
+[
+ {"title":"Login problem","description":"My password fails and my account is locked","category":"Access","language":"en"},
+ {"title":"Carpeta sin permiso","description":"El acceso a la carpeta está denegado","category":"Access","language":"es"},
+ {"title":"Remote VPN unavailable","description":"The VPN tunnel disconnects after a timeout","category":"Network","language":"en"},
+ {"title":"Internet muy lento","description":"La red wifi pierde conexión constantemente","category":"Network","language":"es"},
+ {"title":"Printing stopped","description":"The printer has a paper jam and queue is offline","category":"Hardware","language":"en"},
+ {"title":"Teclado roto","description":"El teclado y el ratón no funcionan","category":"Hardware","language":"es"},
+ {"title":"Calendar does not sync","description":"Outlook inbox and email have a sync error","category":"Software","language":"en"},
+ {"title":"Excel se congela","description":"La aplicación Excel falla al instalar una actualización","category":"Software","language":"es"},
+ {"title":"Suspicious email","description":"The message contains a malicious link","category":"Security","language":"en"},
+ {"title":"Cuenta comprometida","description":"Encontré credenciales filtradas","category":"Security","language":"es"},
+ {"title":"Cafeteria menu","description":"Where can I get sandwiches and cake","category":"General","language":"en"},
+ {"title":"Horario del comedor","description":"Quiero conocer el menú de almuerzo","category":"General","language":"es"},
+ {"title":"Unexpected behavior","description":"Something seems wrong but I have no more details","category":"General","language":"en"},
+ {"title":"Necesito ayuda","description":"Ocurrió un problema sin más información","category":"General","language":"es"},
+ {"title":"Locked screen","description":"Computer screen stays black after docking station connection","category":"Hardware","language":"en"},
+ {"title":"Problemas de acceso","description":"Segundo factor de autenticación no permite iniciar sesión","category":"Access","language":"es"}
+]
