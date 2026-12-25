@@ -11,7 +11,28 @@ function field(form,label,name,options,value){const wrapper=el("label",label);co
 function renderMetrics(d){const root=$("metrics");root.replaceChildren();for(const [name,value] of [["Total incidents",d.total],["Active",d.active],["Response breached",d.response_breached],["Resolution breached",d.resolution_breached]]){const n=el("div",undefined,"metric");n.append(el("span",name),el("strong",String(value)));root.append(n)}}
 function renderQueue(rows){const root=$("queue");root.replaceChildren();if(!rows.length){root.append(el("p","No incidents in this queue."));return}
 for(const t of rows){const b=el("button",undefined,"ticket");b.type="button";b.setAttribute("aria-pressed",String(selected===t.id));b.append(el("small","INC-"+String(t.id).padStart(4,"0")+" · "+t.status),el("strong",t.title),tag(t.priority),el("small","  "+t.category+" · "+(t.assignee||"Unassigned")));if(Object.values(t.sla).some(x=>x.state==="breached"&&!x.completed_at)){b.append(el("small"," · Escalation due"))}b.addEventListener("click",()=>selectTicket(t.id));root.append(b)}}
-async function refresh(){const q=$("status-filter").value;const [items,m]=await Promise.all([api("/api/tickets"+(q?"?status="+encodeURIComponent(q):"")),api("/api/metrics")]);renderQueue(items);renderMetrics(m)}
+let escalationBefore=null,escalationEpoch=0;
+function renderEscalations(rows,append=false){
+ const root=$("escalation-list");if(!append)root.replaceChildren();
+ if(!rows.length&&!append)root.append(el("p","No recorded escalations. Check for overdue incidents."));
+ for(const item of rows){
+  const card=el("div",undefined,"escalation-row"),info=el("div"),actions=el("div",undefined,"escalation-actions");
+  info.append(el("strong",item.title),el("small","INC-"+String(item.ticket_id).padStart(4,"0")+" · "+(item.clock==="response"?"First response":"Resolution")+" missed · Due "+fmt(item.due_at)));
+  actions.append(tag(item.status));
+  const open=el("button","View incident","secondary");open.addEventListener("click",()=>selectTicket(item.ticket_id));actions.append(open);
+  if(item.status==="delivered"){const read=el("button","Mark read","secondary");read.addEventListener("click",async()=>{read.disabled=true;try{await api("/api/escalations/"+item.id+"/read",{});await loadEscalations()}catch(e){notify(e.message,true);read.disabled=false}});actions.append(read)}
+  card.append(info,actions);root.append(card);
+ }
+ escalationBefore=rows.length===20?rows[rows.length-1].id:null;$("more-escalations").hidden=!escalationBefore;
+}
+async function loadEscalations(append=false){
+ const epoch=++escalationEpoch, before=append?escalationBefore:null;
+ const data=await api("/api/escalations?limit=20"+(before?"&before="+before:""));
+ if(epoch===escalationEpoch)renderEscalations(data,append);
+}
+$("scan-escalations").addEventListener("click",async()=>{const btn=$("scan-escalations");btn.disabled=true;try{const scan=await api("/api/escalations/scan",{});const delivery=await api("/api/escalations/deliver",{});notify(scan.created+" new breaches · "+delivery.delivered+" delivered locally.");await refresh()}catch(e){notify(e.message,true);await loadEscalations().catch(()=>{})}finally{btn.disabled=false}});
+$("more-escalations").addEventListener("click",async()=>{const btn=$("more-escalations");btn.disabled=true;try{await loadEscalations(true)}catch(e){notify(e.message,true)}finally{btn.disabled=false}});
+async function refresh(){const q=$("status-filter").value;const [items,m]=await Promise.all([api("/api/tickets"+(q?"?status="+encodeURIComponent(q):"")),api("/api/metrics"),loadEscalations()]);renderQueue(items);renderMetrics(m)}
 async function selectTicket(id){const epoch=++selectionVersion;selected=id;try{const t=await api("/api/tickets/"+id);if(epoch!==selectionVersion)return;renderDetail(t);await refresh()}catch(e){notify(e.message,true)}}
 function renderDetail(t){const d=$("detail");d.replaceChildren(el("small","INC-"+String(t.id).padStart(4,"0")+" · Version "+t.version),el("h2",t.title),el("p",t.description));const facts=el("div",undefined,"facts");facts.append(tag(t.status),tag(t.priority),tag(t.category),tag(t.assignee||"Unassigned"));d.append(facts);
 const grid=el("div",undefined,"deadline-grid");for(const [key,title] of [["response","First response"],["resolution","Resolution"]]){const x=t.sla[key];const c=el("div",undefined,"deadline");c.append(el("strong",title),el("p","Due: "+fmt(x.due_at)),tag(x.state),el("p","Completed: "+fmt(x.completed_at)));grid.append(c)}d.append(grid);

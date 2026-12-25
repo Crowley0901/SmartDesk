@@ -5,7 +5,7 @@ A portfolio project demonstrating a service desk with a completely local, free N
 
 ## In development: SmartDesk v2
 
-[Service Operations alpha](v2/README.md) extends this demo with a controlled incident lifecycle, SLA deadlines, escalations, concurrent action protection and bilingual triage. It is a separate local app; the original live demo remains unchanged.
+[Service Operations alpha](v2/README.md) extends this demo with a controlled incident lifecycle, SLA deadlines, persistent escalation inbox, local delivery, concurrent action protection and bilingual triage. It is a separate local app; the original live demo remains unchanged.
 
 ## Screenshots
 

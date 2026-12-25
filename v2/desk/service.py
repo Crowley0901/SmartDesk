@@ -5,6 +5,7 @@ from pathlib import Path
 import hashlib
 import json
 import sqlite3
+from . import escalation
 
 POLICY={"Critical":(15,240),"High":(60,480),"Normal":(240,1440)}
 AGENTS=("Alex Chen","Morgan Lee","Sam Rivera")
@@ -59,6 +60,7 @@ class Desk:
             );
             CREATE INDEX IF NOT EXISTS tickets_status_due ON tickets(status,resolution_due);
             """)
+            db.executescript(escalation.SCHEMA)
     @contextmanager
     def connect(self):
         db=sqlite3.connect(self.path,timeout=10)
@@ -160,6 +162,10 @@ class Desk:
             # Keys above are constrained to literal server-owned field names.
             db.execute("UPDATE tickets SET "+",".join(k+"=?" for k in changes)+" WHERE id=?",(*changes.values(),ident))
             updated=self.get(db,ident);self.event(db,updated,action,actor,note,row)
+            # Detect before and after the transition so a late completion,
+            # reopened incident or tightened deadline cannot erase a breach.
+            escalation.detect(db,row,now,stamp)
+            escalation.detect(db,updated,now,stamp)
             return self.public(updated,now)
     def queue(self,status=None):
         with self.connect() as db:
@@ -179,3 +185,37 @@ class Desk:
                 "escalation_queue":[{"id":r["id"],"title":r["title"],"priority":r["priority"],
                   "breached":[k for k,v in r["sla"].items() if v["state"]=="breached" and not v["completed_at"]]}
                   for r in rows if r["status"] not in ("Resolved","Closed") and any(v["state"]=="breached" and not v["completed_at"] for v in r["sla"].values())]}
+
+    def scan_escalations(self):
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            now=self.clock()
+            rows=db.execute("SELECT * FROM tickets ORDER BY id").fetchall()
+            created=sum(escalation.detect(db,row,now,stamp) for row in rows)
+            return {"scanned":len(rows),"created":created,"checked_at":stamp(now)}
+
+    def deliver_escalations(self,limit=100):
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            now=self.clock()
+            count=escalation.deliver(db,now,stamp,limit)
+            return {"delivered":count,"delivered_at":stamp(now)}
+
+    def escalation_inbox(self,limit=100,before=None):
+        with self.connect() as db:
+            return escalation.list_items(db,limit,before)
+
+    def read_escalation(self,ident):
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            now=self.clock()
+            row=db.execute("SELECT * FROM escalations WHERE id=?",(ident,)).fetchone()
+            if row is None:
+                raise Problem(404,"Escalation not found.")
+            if row["delivered_at"] is None:
+                raise Problem(409,"Escalation has not been delivered.")
+            if row["read_at"] is None:
+                if now < date(row["delivered_at"]):
+                    raise Problem(409,"System clock moved backwards.")
+                db.execute("UPDATE escalations SET read_at=? WHERE id=?",(stamp(now),ident))
+            return escalation.display(db.execute("SELECT * FROM escalations WHERE id=?",(ident,)).fetchone())

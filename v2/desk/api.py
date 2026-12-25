@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
 import os
-from fastapi import FastAPI,Request,Response
+from fastapi import FastAPI,Request,Response,Query
 from fastapi.responses import JSONResponse,FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel,ConfigDict,Field,StringConstraints,model_validator
@@ -45,7 +45,7 @@ def create_app(path=None,clock=None):
         args=[path or os.getenv("SMARTDESK_V2_DB",str(ROOT/"smartdesk-v2.sqlite3"))]
         app.state.desk=Desk(*args,**({"clock":clock} if clock else {}))
         yield
-    app=FastAPI(title="SmartDesk v2 | Service Operations",version="2.0.0a1",lifespan=lifespan)
+    app=FastAPI(title="SmartDesk v2 | Service Operations",version="2.0.0a2",lifespan=lifespan)
     app.mount("/static",StaticFiles(directory=ROOT/"static"),name="static")
     @app.exception_handler(Problem)
     async def error(request:Request,exc:Problem):return JSONResponse({"detail":str(exc)},status_code=exc.code)
@@ -68,5 +68,17 @@ def create_app(path=None,clock=None):
     def act(ident:int,payload:Action):return app.state.desk.change(ident,payload)
     @app.get("/api/metrics")
     def metrics():return app.state.desk.metrics()
+    @app.get("/api/escalations")
+    def escalations(limit:int=Query(100,ge=1,le=100),before:int|None=Query(None,ge=1)):
+        return app.state.desk.escalation_inbox(limit,before)
+    @app.post("/api/escalations/scan")
+    def scan():
+        return app.state.desk.scan_escalations()
+    @app.post("/api/escalations/deliver")
+    def deliver(limit:int=Query(100,ge=1,le=100)):
+        return app.state.desk.deliver_escalations(limit)
+    @app.post("/api/escalations/{ident}/read")
+    def read(ident:int):
+        return app.state.desk.read_escalation(ident)
     return app
 app=create_app()

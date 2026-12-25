@@ -1,5 +1,7 @@
 import os
 import socket
+import sqlite3
+from datetime import datetime,timedelta,timezone
 import subprocess
 import sys
 import tempfile
@@ -58,6 +60,22 @@ class Browser(unittest.TestCase):
         expect(self.page.locator(".event").first).to_contain_text("Service restored")
         self.capture("incident-lifecycle.png")
         self.apply("close","Requester confirmed.");expect(self.page.locator(".facts")).to_contain_text("Closed")
+        self.assertFalse(self.errors)
+    def test_escalation_inbox(self):
+        self.new("Overdue printer request","The office printer is not responding.")
+        # Backdate one isolated fictional ticket to exercise real SLA expiry.
+        due=(datetime.now(timezone.utc)-timedelta(minutes=2)).isoformat(timespec="microseconds")
+        with sqlite3.connect(Path(self.tmp.name)/"browser.db") as conn:
+            conn.execute("UPDATE tickets SET response_due=? WHERE title=?",(due,"Overdue printer request"))
+        p=self.page
+        p.get_by_role("button",name="Check & deliver").click()
+        card=p.locator(".escalation-row").filter(has_text="Overdue printer request")
+        expect(card).to_contain_text("delivered")
+        self.capture("escalation-inbox.png")
+        card.get_by_role("button",name="Mark read").click()
+        expect(card.locator(".tag")).to_have_text("read")
+        p.reload()
+        expect(card.locator(".tag")).to_have_text("read")
         self.assertFalse(self.errors)
     def test_mobile_bilingual_triage(self):
         self.page.set_viewport_size({"width":390,"height":844})

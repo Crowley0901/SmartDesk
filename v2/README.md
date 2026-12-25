@@ -1,6 +1,6 @@
 # SmartDesk v2 | Service Operations
 
-**Alpha 1 · Local portfolio project.** A service desk for fictional internal support incidents with explainable English/Spanish triage, auditable human decisions, and service-level clocks. The original public SmartDesk v1 remains unchanged.
+**Alpha 2 · Local portfolio project.** A service desk for fictional internal support incidents with explainable English/Spanish triage, auditable human decisions, and service-level clocks. The original public SmartDesk v1 remains unchanged.
 
 ## Verified browser screenshots
 
@@ -31,6 +31,7 @@ flowchart LR
 | desk/triage.py | Bilingual TF-IDF retrieval, category abstention, explicit security/impact rules and KB evidence |
 | desk/service.py | Idempotent ticket creation, versioned state changes, SLA calculation, audit and queue ordering |
 | desk/api.py | Validated FastAPI routes and error handling |
+| desk/escalation.py | Durable, idempotent SLA breach detection and transactional inbox delivery |
 | static/ | Browser workspace for incident creation, queue, SLA clocks, actions and events |
 | desk/evaluate.py | Reproducible synthetic evaluation |
 
@@ -72,7 +73,20 @@ Assignments and classifications are tracked separately. Each action requires the
 | High | 1 hr | 8 hr |
 | Normal | 4 hr | 24 hr |
 
-These are fictional policies, not contractual industry standards. Both clocks are calendar time (UTC), starting at creation. The assigned agent must acknowledge before starting. A later priority increase may tighten deadlines; a downgrade never extends them. Reopening does not reset the resolution deadline. A response or resolution after the deadline remains a breach. A resolution reopened later clears the current resolution timestamp but preserves earlier resolution events. The queue ranks active unresolved breaches first, followed by priority and deadline. Metrics show current clock state, not historical SLA percentages. Escalation is surfaced on read; no background notification service is running.
+These are fictional policies, not contractual industry standards. Both clocks are calendar time (UTC), starting at creation. The assigned agent must acknowledge before starting. A later priority increase may tighten deadlines; a downgrade never extends them. Reopening does not reset the resolution deadline. A response or resolution after the deadline remains a breach. A resolution reopened later clears the current resolution timestamp but preserves earlier resolution events. The queue ranks active unresolved breaches first, followed by priority and deadline. Metrics show current clock state, not historical SLA percentages. Active escalation is surfaced on read. Alpha 2 also persists first-observed clock breaches, with separate explicit local inbox delivery; no background notification service is running.
+
+### Persistent escalation inbox (alpha 2)
+
+A deadline breach is more than a number on the dashboard. The inbox persists the first observed response or resolution breach per incident in SQLite. Detection and delivery remain separate operations:
+
+1. Use **Check & deliver** in the web workspace to scan incidents and deliver up to 100 pending events locally. Alternatively use the scan and deliver API endpoints independently.
+2. Review the recorded deadline, ticket, current priority and delivery status. Open the incident for its original audit history.
+3. Mark a delivered notification read. Repeated delivery and read requests do not create duplicates or change the original timestamps.
+
+- Detection uses the original SLA boundary (strictly after the deadline is breached). A successful incident action also checks the before/after state, so a late completion or reopen is not lost between scans. Closed incidents can have historical breaches.
+- A unique ticket/clock constraint enforces one recorded escalation per SLA clock across retries and concurrent scans. If a deadline tightens after a breach is recorded, the first recorded deadline is preserved rather than rewritten.
+- Delivery changes pending records in a single local transaction; a rollback leaves them pending and safe to retry. There is no email, SMS, external webhook, or background worker. Delivery means visible in the shared local inbox, not receipt by a real person.
+- Read acknowledgment is idempotent, global to the fictional demo, and intentionally not access-controlled. Pagination uses an exclusive event-ID cursor. The original ticket history and optimistic concurrency are preserved; existing local databases receive the new table without rewriting tickets.
 
 ### Local NLP
 
@@ -95,6 +109,10 @@ The [16 labeled synthetic smoke cases](examples/evaluation.json) and [recorded e
 | GET /api/tickets/{id} | Incident, deadlines, suggestion and events |
 | POST /api/tickets/{id}/actions | Version-checked lifecycle or review action |
 | GET /api/metrics | Queue counts and active overdue escalations |
+| GET /api/escalations?limit=20&before=ID | Persistent escalation inbox; exclusive ID cursor |
+| POST /api/escalations/scan | Detect overdue and late-completed clocks |
+| POST /api/escalations/deliver?limit=100 | Transactionally deliver pending events locally |
+| POST /api/escalations/{id}/read | Mark a delivered event read, idempotently |
 
 ## Test
 
@@ -105,8 +123,8 @@ python -m playwright install chromium
 python -m unittest discover -s e2e -v
 ```
 
-23 local API/service/NLP tests passed, covering creation retries, concurrent action conflict, state transitions, clock boundary, escalation, immutable deadlines, human override and bilingual retrieval. Two browser workflows are configured: desktop lifecycle and mobile Spanish triage. Local Chromium was unavailable. [GitHub Actions](https://github.com/Crowley0901/SmartDesk/actions/runs/51398704746) passed all 23 API/service/NLP tests and both browser workflows after adding explicit accessible action-control labels.
+34 local API/service/NLP tests passed (23 existing + 11 escalation tests), covering concurrent detection/delivery, deadline boundaries, recovery after a rolled-back delivery, durable inbox, pagination and schema upgrade in addition to the original lifecycle and triage checks. Three browser workflows are configured: desktop lifecycle, escalation inbox and mobile Spanish triage. Local Chromium could not start; alpha 2 browser verification runs in GitHub Actions. [GitHub Actions](https://github.com/Crowley0901/SmartDesk/actions/runs/51398704746) passed all 23 API/service/NLP tests and both browser workflows after adding explicit accessible action-control labels.
 
 ## Scope and next milestones
 
-This is a local development alpha. It does **not** authenticate the demo agents, perform real authorization, send notifications, conceal tickets between users, or provide an immutable/tamper-evident event store. Keep the server bound to loopback and use only invented incidents. SQLite data exists only in the configured local database; the queue is designed for small demo datasets, not high-volume workloads. Security classification is merely a suggestion, not incident-response advice. Next increments: authenticated roles and team boundaries, pagination, persistent escalation delivery, scheduled checks, business-hour calendars, and independent evaluation. No paid software or cloud account is required after dependency installation.
+This is a local development alpha. It does **not** authenticate the demo agents, perform real authorization, send external notifications, conceal tickets between users, or provide an immutable/tamper-evident event store. Keep the server bound to loopback and use only invented incidents. SQLite data exists only in the configured local database; the queue is designed for small demo datasets, not high-volume workloads. Security classification is merely a suggestion, not incident-response advice. Next increments: authenticated roles and team boundaries, ticket pagination, background checks, policy versioning, external delivery retry adapters, business-hour calendars, and independent evaluation. No paid software or cloud account is required after dependency installation.
