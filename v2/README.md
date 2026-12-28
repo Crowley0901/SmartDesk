@@ -2,11 +2,11 @@
 
 **Alpha 3 · Authenticated local portfolio project.** A service desk for fictional internal support incidents with explainable English/Spanish triage, auditable human decisions, and service-level clocks. The original public SmartDesk v1 remains unchanged.
 
-## Verified browser screenshots (alpha 2)
+## Verified browser screenshots (alpha 3)
 
 ![Incident lifecycle](docs/screenshots/incident-lifecycle.png)
 
-[Mobile Spanish triage](docs/screenshots/mobile-triage.png) · captured from the successful hosted browser test run with fictional data.
+[Escalation inbox](docs/screenshots/escalation-inbox.png) · [Mobile Spanish triage](docs/screenshots/mobile-triage.png) · captured from the successful hosted browser test run with fictional data.
 
 ## What problem does it solve?
 
@@ -150,7 +150,7 @@ python -m playwright install chromium
 python -m unittest discover -s e2e -v
 ```
 
-Alpha.3 adds nine authentication and isolation tests, for 43 local tests passing. Four browser workflows are configured, including sign-in/out, team isolation and viewer permissions. Hosted alpha.3 verification is pending. Earlier, 34 local API/service/NLP tests passed (23 existing + 11 escalation tests), covering concurrent detection/delivery, deadline boundaries, recovery after a rolled-back delivery, durable inbox, pagination and schema upgrade in addition to the original lifecycle and triage checks. Three browser workflows are configured: desktop lifecycle, escalation inbox and mobile Spanish triage. Local Chromium could not start; alpha 2 browser verification runs in GitHub Actions. [GitHub Actions](https://github.com/Crowley0901/SmartDesk/actions/runs/51398704746) passed all 23 API/service/NLP tests and both browser workflows after adding explicit accessible action-control labels.
+[Alpha.3 GitHub Actions](https://github.com/Crowley0901/SmartDesk/actions/runs/52397466859) passed 43 API/service/NLP tests and four Chromium workflows, including authentication, team isolation, viewer permissions, incident lifecycle, escalation inbox and mobile Spanish triage. Tests cover authorization, concurrent detection/delivery, deadline boundaries, transactional recovery, durable inbox, pagination, schema checks and the original lifecycle and triage behavior. All captures use invented incidents.
 
 ## Scope and next milestones
 
