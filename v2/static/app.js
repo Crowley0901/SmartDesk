@@ -1,10 +1,39 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const el = (tag,txt,cls) => {const n=document.createElement(tag);if(txt!==undefined)n.textContent=txt;if(cls)n.className=cls;return n;};
-let selected=null,selectionVersion=0,loading=false,pendingRef=null;
-const agents=["Alex Chen","Morgan Lee","Sam Rivera"],categories=["Access","Network","Hardware","Software","Security","General"],priorities=["Normal","High","Critical"];
+let selected=null,selectionVersion=0,loading=false,pendingRef=null,session=null,authEpoch=0;
+const categories=["Access","Network","Hardware","Software","Security","General"],priorities=["Normal","High","Critical"];
 function notify(message,error=false){$("notice").textContent=message;$("notice").className=error?"error":""}
-async function api(path,body){const r=await fetch(path,body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{});const d=await r.json();if(!r.ok)throw Error(typeof d.detail==="string"?d.detail:"Check required fields and try again.");return d}
+async function api(path,body){
+ const epoch=authEpoch;
+ const r=await fetch(path,body!==undefined?{method:"POST",headers:{"Content-Type":"application/json","X-SmartDesk-Request":"1"},body:JSON.stringify(body)}:{});
+ const d=await r.json();
+ if(epoch!==authEpoch)throw Error("Session changed.");
+ if(!r.ok){if(r.status===401&&path!=="/api/auth/login")showLogin();throw Error(typeof d.detail==="string"?d.detail:"Check required fields and try again.");}
+ return d;
+}
+function showLogin(){
+ authEpoch++;selectionVersion++;escalationEpoch++;session=null;selected=null;pendingRef=null;
+ $("workspace").hidden=true;$("login-box").hidden=false;$("logout").hidden=true;$("identity").textContent="Local workspace";
+ if($("dialog").open)$("dialog").close();
+ for(const id of ["metrics","queue","escalation-list"])$(id).replaceChildren();
+ $("detail").replaceChildren(el("h2","Incident details"),el("p","Select an incident or create one."));
+ $("create-form").reset();
+}
+async function enter(user){
+ session=user;authEpoch++;$("login-box").hidden=true;$("workspace").hidden=false;$("logout").hidden=false;
+ $("identity").textContent=user.username+" · "+user.role+" · "+user.team;
+ $("new-ticket").hidden=user.role==="viewer";$("scan-escalations").hidden=user.role!=="admin";
+ const teams=await api("/api/teams");
+ $("new-team").replaceChildren(...teams.map(t=>new Option(t,t)));$("new-team").value=user.team;
+ await refresh();
+}
+$("login-form").addEventListener("submit",async e=>{
+ e.preventDefault();const form=e.currentTarget,btn=form.querySelector("button");btn.disabled=true;$("login-status").textContent="";
+ try{const user=await api("/api/auth/login",Object.fromEntries(new FormData(form)));form.reset();await enter(user);}
+ catch(err){$("login-status").textContent=err.message;}finally{btn.disabled=false;}
+});
+$("logout").addEventListener("click",async()=>{try{await api("/api/auth/logout",{});showLogin();}catch(err){notify(err.message,true)}});
 function tag(t){return el("span",t,"tag "+t.toLowerCase())}
 function fmt(s){return s?new Date(s).toLocaleString():"—"}
 function field(form,label,name,options,value){const wrapper=el("label",label);const select=el("select");select.name=name;select.setAttribute("aria-label",label);for(const option of options){const opt=el("option",option);opt.value=option;select.append(opt)}if(value!==undefined)select.value=value;wrapper.append(select);form.append(wrapper);return wrapper}
@@ -20,7 +49,7 @@ function renderEscalations(rows,append=false){
   info.append(el("strong",item.title),el("small","INC-"+String(item.ticket_id).padStart(4,"0")+" · "+(item.clock==="response"?"First response":"Resolution")+" missed · Due "+fmt(item.due_at)));
   actions.append(tag(item.status));
   const open=el("button","View incident","secondary");open.addEventListener("click",()=>selectTicket(item.ticket_id));actions.append(open);
-  if(item.status==="delivered"){const read=el("button","Mark read","secondary");read.addEventListener("click",async()=>{read.disabled=true;try{await api("/api/escalations/"+item.id+"/read",{});await loadEscalations()}catch(e){notify(e.message,true);read.disabled=false}});actions.append(read)}
+  if(item.status==="delivered"&&session?.role!=="viewer"){const read=el("button","Mark read","secondary");read.addEventListener("click",async()=>{read.disabled=true;try{await api("/api/escalations/"+item.id+"/read",{});await loadEscalations()}catch(e){notify(e.message,true);read.disabled=false}});actions.append(read)}
   card.append(info,actions);root.append(card);
  }
  escalationBefore=rows.length===20?rows[rows.length-1].id:null;$("more-escalations").hidden=!escalationBefore;
@@ -33,16 +62,16 @@ async function loadEscalations(append=false){
 $("scan-escalations").addEventListener("click",async()=>{const btn=$("scan-escalations");btn.disabled=true;try{const scan=await api("/api/escalations/scan",{});const delivery=await api("/api/escalations/deliver",{});notify(scan.created+" new breaches · "+delivery.delivered+" delivered locally.");await refresh()}catch(e){notify(e.message,true);await loadEscalations().catch(()=>{})}finally{btn.disabled=false}});
 $("more-escalations").addEventListener("click",async()=>{const btn=$("more-escalations");btn.disabled=true;try{await loadEscalations(true)}catch(e){notify(e.message,true)}finally{btn.disabled=false}});
 async function refresh(){const q=$("status-filter").value;const [items,m]=await Promise.all([api("/api/tickets"+(q?"?status="+encodeURIComponent(q):"")),api("/api/metrics"),loadEscalations()]);renderQueue(items);renderMetrics(m)}
-async function selectTicket(id){const epoch=++selectionVersion;selected=id;try{const t=await api("/api/tickets/"+id);if(epoch!==selectionVersion)return;renderDetail(t);await refresh()}catch(e){notify(e.message,true)}}
-function renderDetail(t){const d=$("detail");d.replaceChildren(el("small","INC-"+String(t.id).padStart(4,"0")+" · Version "+t.version),el("h2",t.title),el("p",t.description));const facts=el("div",undefined,"facts");facts.append(tag(t.status),tag(t.priority),tag(t.category),tag(t.assignee||"Unassigned"));d.append(facts);
+async function selectTicket(id){const epoch=++selectionVersion;selected=id;try{const t=await api("/api/tickets/"+id);const agents=await api("/api/teams/"+encodeURIComponent(t.team)+"/agents");if(epoch!==selectionVersion)return;renderDetail(t,agents);await refresh()}catch(e){notify(e.message,true)}}
+function renderDetail(t,agents){const d=$("detail");d.replaceChildren(el("small","INC-"+String(t.id).padStart(4,"0")+" · Version "+t.version),el("h2",t.title),el("p",t.description));const facts=el("div",undefined,"facts");facts.append(tag(t.status),tag(t.priority),tag(t.category),tag(t.assignee||"Unassigned"),tag(t.team));d.append(facts);
 const grid=el("div",undefined,"deadline-grid");for(const [key,title] of [["response","First response"],["resolution","Resolution"]]){const x=t.sla[key];const c=el("div",undefined,"deadline");c.append(el("strong",title),el("p","Due: "+fmt(x.due_at)),tag(x.state),el("p","Completed: "+fmt(x.completed_at)));grid.append(c)}d.append(grid);
 const sug=el("div",undefined,"suggested");sug.append(el("strong",t.suggested.category+" · "+t.suggested.priority),el("p","Original suggestion · "+(t.suggested.abstained?"Abstained; human classification required":"Advisory similarity "+Math.round(t.suggested.top_similarity*100)+"%")));for(const m of t.suggested.matches){const a=el("div",undefined,"article");a.append(el("strong",m.id+" · "+m.title),el("p",m.guidance));sug.append(a)}d.append(el("h3","Triage suggestion"),sug);
-if(t.status!=="Closed"){d.append(el("h3","Incident actions"));const f=el("form");const opts=t.status==="Open"?["acknowledge","classify","note"]:t.status==="Acknowledged"?["start","assign","classify","note"]:t.status==="In progress"?["resolve","assign","classify","note"]:["close","reopen","classify","note"];
-const action=field(f,"Action","action",opts);field(f,"Demo agent","actor",agents,t.assignee||agents[0]);const assignee=field(f,"New assignee","assignee",agents);const category=field(f,"Category","category",["",...categories]);const priority=field(f,"Priority","priority",["",...priorities]);const note=el("label","Reason / note");const input=el("textarea");input.name="note";input.setAttribute("aria-label","Reason / note");input.maxLength=1000;input.rows=2;note.append(input);f.append(note);const submit=el("button","Apply action");submit.type="submit";f.append(submit);
+if(t.status!=="Closed"&&session?.role!=="viewer"){d.append(el("h3","Incident actions"));const f=el("form");const opts=t.status==="Open"?["acknowledge","classify","note"]:t.status==="Acknowledged"?["start","assign","classify","note"]:t.status==="In progress"?["resolve","assign","classify","note"]:["close","reopen","classify","note"];
+const action=field(f,"Action","action",opts);f.append(el("p","Acting as "+session.username));const assignee=field(f,"New assignee","assignee",agents);const category=field(f,"Category","category",["",...categories]);const priority=field(f,"Priority","priority",["",...priorities]);const note=el("label","Reason / note");const input=el("textarea");input.name="note";input.setAttribute("aria-label","Reason / note");input.maxLength=1000;input.rows=2;note.append(input);f.append(note);const submit=el("button","Apply action");submit.type="submit";f.append(submit);
 function toggle(){const a=f.elements.action.value;assignee.hidden=a!=="assign";category.hidden=priority.hidden=a!=="classify"}action.addEventListener("change",toggle);toggle();
-f.addEventListener("submit",async e=>{e.preventDefault();if(loading)return;loading=true;submit.disabled=true;const data=new FormData(f);const a=data.get("action");const body={expected_version:t.version,action:a,actor:data.get("actor"),note:data.get("note")};if(a==="assign")body.assignee=data.get("assignee");if(a==="classify"){if(data.get("category"))body.category=data.get("category");if(data.get("priority"))body.priority=data.get("priority")}try{await api("/api/tickets/"+t.id+"/actions",body);notify("Action recorded.");await selectTicket(t.id)}catch(e){notify(e.message,true)}finally{loading=false;submit.disabled=false}});d.append(f)}
+f.addEventListener("submit",async e=>{e.preventDefault();if(loading)return;loading=true;submit.disabled=true;const data=new FormData(f);const a=data.get("action");const body={expected_version:t.version,action:a,note:data.get("note")};if(a==="assign")body.assignee=data.get("assignee");if(a==="classify"){if(data.get("category"))body.category=data.get("category");if(data.get("priority"))body.priority=data.get("priority")}try{await api("/api/tickets/"+t.id+"/actions",body);notify("Action recorded.");await selectTicket(t.id)}catch(e){notify(e.message,true)}finally{loading=false;submit.disabled=false}});d.append(f)}
 d.append(el("h3","Audit history"));for(const event of [...t.events].reverse()){const n=el("div",undefined,"event");n.append(el("strong",event.action+" · "+event.actor),el("time",fmt(event.occurred_at)),el("p",event.note||event.after_state.status));d.append(n)}}
 $("new-ticket").addEventListener("click",()=>{if(!pendingRef)pendingRef=crypto.randomUUID();$("dialog").showModal()});
 $("dismiss").addEventListener("click",()=>$("dialog").close());
-$("create-form").addEventListener("submit",async e=>{e.preventDefault();const form=e.currentTarget;const btn=form.querySelector("button[type=submit]");btn.disabled=true;const data=Object.fromEntries(new FormData(form));data.client_ref=pendingRef||crypto.randomUUID();pendingRef=data.client_ref;try{const t=await api("/api/tickets",data);pendingRef=null;form.reset();$("dialog").close();notify("Incident created.");await selectTicket(t.id)}catch(err){notify(err.message,true)}finally{btn.disabled=false}});
-$("refresh").addEventListener("click",()=>{if(selected)selectTicket(selected);else refresh().catch(e=>notify(e.message,true))});$("status-filter").addEventListener("change",()=>refresh().catch(e=>notify(e.message,true)));refresh().catch(e=>notify(e.message,true));
+$("create-form").addEventListener("submit",async e=>{e.preventDefault();const form=e.currentTarget;const btn=form.querySelector("button[type=submit]");btn.disabled=true;const data=Object.fromEntries(new FormData(form));data.client_ref=pendingRef||crypto.randomUUID();pendingRef=data.client_ref;try{const t=await api("/api/tickets",data);pendingRef=null;form.reset();$("new-team").value=session.team;$("dialog").close();notify("Incident created.");await selectTicket(t.id)}catch(err){notify(err.message,true)}finally{btn.disabled=false}});
+$("refresh").addEventListener("click",()=>{if(selected)selectTicket(selected);else refresh().catch(e=>notify(e.message,true))});$("status-filter").addEventListener("change",()=>refresh().catch(e=>notify(e.message,true)));api("/api/me").then(enter).catch(()=>showLogin());

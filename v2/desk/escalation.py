@@ -13,9 +13,10 @@ CREATE TABLE IF NOT EXISTS escalations (
     detected_at TEXT NOT NULL,
     delivered_at TEXT,
     read_at TEXT,
+    read_by TEXT REFERENCES accounts(username),
     UNIQUE(ticket_id,clock),
     CHECK(delivered_at IS NULL OR delivered_at >= detected_at),
-    CHECK(read_at IS NULL OR (delivered_at IS NOT NULL AND read_at >= delivered_at))
+    CHECK((read_at IS NULL AND read_by IS NULL) OR (read_at IS NOT NULL AND read_by IS NOT NULL AND delivered_at IS NOT NULL AND read_at >= delivered_at))
 );
 CREATE INDEX IF NOT EXISTS escalations_delivery ON escalations(delivered_at,id);
 """
@@ -42,10 +43,10 @@ def display(row):
     return item
 
 
-def list_items(db, limit=100, before=None):
+def list_items(db, limit=100, before=None, team=None):
     return [display(r) for r in db.execute("""SELECT e.*, t.title, t.priority, t.status AS ticket_status
         FROM escalations e JOIN tickets t ON t.id=e.ticket_id
-        WHERE (? IS NULL OR e.id<?) ORDER BY e.id DESC LIMIT ?""",(before,before,limit))]
+        WHERE (? IS NULL OR e.id<?) AND (? IS NULL OR t.team=?) ORDER BY e.id DESC LIMIT ?""",(before,before,team,team,limit))]
 
 
 def deliver(db, now, stamp, limit=100):

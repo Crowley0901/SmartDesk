@@ -1,8 +1,8 @@
 # SmartDesk v2 | Service Operations
 
-**Alpha 2 · Local portfolio project.** A service desk for fictional internal support incidents with explainable English/Spanish triage, auditable human decisions, and service-level clocks. The original public SmartDesk v1 remains unchanged.
+**Alpha 3 · Authenticated local portfolio project.** A service desk for fictional internal support incidents with explainable English/Spanish triage, auditable human decisions, and service-level clocks. The original public SmartDesk v1 remains unchanged.
 
-## Verified browser screenshots
+## Verified browser screenshots (alpha 2)
 
 ![Incident lifecycle](docs/screenshots/incident-lifecycle.png)
 
@@ -30,7 +30,8 @@ flowchart LR
 |---|---|
 | desk/triage.py | Bilingual TF-IDF retrieval, category abstention, explicit security/impact rules and KB evidence |
 | desk/service.py | Idempotent ticket creation, versioned state changes, SLA calculation, audit and queue ordering |
-| desk/api.py | Validated FastAPI routes and error handling |
+| desk/api.py | Validated FastAPI routes, session handling and security headers |
+| desk/auth.py, desk/manage.py | Account provisioning, hashed credentials, sessions and team authorization |
 | desk/escalation.py | Durable, idempotent SLA breach detection and transactional inbox delivery |
 | static/ | Browser workspace for incident creation, queue, SLA clocks, actions and events |
 | desk/evaluate.py | Reproducible synthetic evaluation |
@@ -45,10 +46,36 @@ python -m venv .venv
 # macOS/Linux: source .venv/bin/activate
 # Windows PowerShell: .venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
+python -m desk.manage init --username admin --team support
 python -m uvicorn desk.api:app --host 127.0.0.1 --port 8000
 ```
 
-Open http://127.0.0.1:8000 (Swagger/OpenAPI at /docs). Create a fictional ticket, acknowledge it as a demo agent, start work, resolve with a note, and close it. Use the status filter and inspect deadlines and audit history. The UI supports English or Spanish incident text; controls remain in English. It starts without seeded tickets.
+Open http://127.0.0.1:8000 and sign in with the password created during initialization. Create a fictional ticket, acknowledge it, start work, resolve with a note, and close it. Use the status filter and inspect deadlines and audit history. The UI supports English or Spanish incident text; controls remain in English. It starts without seeded tickets.
+
+## Accounts, teams and access boundaries (alpha 3)
+
+Create teams and users from the local terminal. Passwords are prompted; no default or embedded credentials. Stop the server only if changing the database path; normal account operations are transactional.
+
+```sh
+python -m desk.manage team-add network
+python -m desk.manage user-add agent01 --role agent --team support
+python -m desk.manage user-add analyst01 --role viewer --team support
+python -m desk.manage disable agent01
+```
+
+| Permission | Admin | Agent | Viewer |
+|---|---|---|---|
+| Queue, details, metrics and inbox | All teams | Own team | Own team |
+| Create incidents | Any team | Own team | No |
+| Acknowledge/classify/assign/note/resolve/close | All teams | Own team; assigned agent required to start/resolve | No |
+| Scan and deliver escalation inbox | Yes | No | No |
+| Mark delivered escalation read | All teams | Own team | No |
+
+- The server obtains actor identity from a revocable database-backed session, never a client-supplied actor field. Lifecycle audit events and escalation read acknowledgments record the authenticated username.
+- Passwords use PBKDF2-SHA256 with 600,000 iterations. Opaque sessions expire after eight hours; tokens are stored as hashes. The browser uses HttpOnly, SameSite=Strict cookies; mutations require a custom header and reject foreign origins.
+- Team scope is enforced inside each service transaction, including read queries, escalation access and assignee validation. Viewers cannot perform mutations. Active agents from the incident team and administrators can be assigned; admin actions are global by design. Incident create references are unique per team. Account disable removes existing sessions and refuses to disable the last active administrator.
+- The service is intended for loopback/trusted local operators, not a public deployment. Set `SMARTDESK_SECURE_COOKIE=1` when using HTTPS in a separately reviewed setup. Login throttling is local, per client address, not distributed or proxy-aware. There is no account recovery or self-service password change.
+- The new default database is `smartdesk-auth.sqlite3`. Set `SMARTDESK_V2_DB` for both the CLI and server to use another path (or the CLI `--db` before the subcommand). Old unauthenticated alpha.2 databases are refused without modifying their data; use a fresh path. A migration from unverified demo identities to real accounts is not implemented.
 
 ## Lifecycle
 
@@ -63,7 +90,7 @@ stateDiagram-v2
     Closed --> [*]
 ```
 
-Assignments and classifications are tracked separately. Each action requires the last observed ticket version; concurrent changes using the same version cannot both succeed. Retry creation with the same client reference and identical payload returns the existing ticket. A reused reference with a different payload returns HTTP 409. Original NLP suggestions remain available after overrides. Each saved action records before/after lifecycle snapshots and a demo agent identity.
+Assignments and classifications are tracked separately. Each action requires the last observed ticket version; concurrent changes using the same version cannot both succeed. Retry creation within the same team with the same client reference and identical payload returns the existing ticket. A reused reference with a different payload returns HTTP 409. Original NLP suggestions remain available after overrides. Each saved action records before/after lifecycle snapshots and the authenticated account identity.
 
 ### Illustrative SLA policy
 
@@ -86,7 +113,7 @@ A deadline breach is more than a number on the dashboard. The inbox persists the
 - Detection uses the original SLA boundary (strictly after the deadline is breached). A successful incident action also checks the before/after state, so a late completion or reopen is not lost between scans. Closed incidents can have historical breaches.
 - A unique ticket/clock constraint enforces one recorded escalation per SLA clock across retries and concurrent scans. If a deadline tightens after a breach is recorded, the first recorded deadline is preserved rather than rewritten.
 - Delivery changes pending records in a single local transaction; a rollback leaves them pending and safe to retry. There is no email, SMS, external webhook, or background worker. Delivery means visible in the shared local inbox, not receipt by a real person.
-- Read acknowledgment is idempotent, global to the fictional demo, and intentionally not access-controlled. Pagination uses an exclusive event-ID cursor. The original ticket history and optimistic concurrency are preserved; existing local databases receive the new table without rewriting tickets.
+- Read acknowledgment is idempotent and shared by the team (not per-user notification state). Admins and agents can mark items in their authorized teams; viewers are read-only. Pagination uses an exclusive event-ID cursor.
 
 ### Local NLP
 
@@ -123,8 +150,8 @@ python -m playwright install chromium
 python -m unittest discover -s e2e -v
 ```
 
-34 local API/service/NLP tests passed (23 existing + 11 escalation tests), covering concurrent detection/delivery, deadline boundaries, recovery after a rolled-back delivery, durable inbox, pagination and schema upgrade in addition to the original lifecycle and triage checks. Three browser workflows are configured: desktop lifecycle, escalation inbox and mobile Spanish triage. Local Chromium could not start; alpha 2 browser verification runs in GitHub Actions. [GitHub Actions](https://github.com/Crowley0901/SmartDesk/actions/runs/51398704746) passed all 23 API/service/NLP tests and both browser workflows after adding explicit accessible action-control labels.
+Alpha.3 adds nine authentication and isolation tests, for 43 local tests passing. Four browser workflows are configured, including sign-in/out, team isolation and viewer permissions. Hosted alpha.3 verification is pending. Earlier, 34 local API/service/NLP tests passed (23 existing + 11 escalation tests), covering concurrent detection/delivery, deadline boundaries, recovery after a rolled-back delivery, durable inbox, pagination and schema upgrade in addition to the original lifecycle and triage checks. Three browser workflows are configured: desktop lifecycle, escalation inbox and mobile Spanish triage. Local Chromium could not start; alpha 2 browser verification runs in GitHub Actions. [GitHub Actions](https://github.com/Crowley0901/SmartDesk/actions/runs/51398704746) passed all 23 API/service/NLP tests and both browser workflows after adding explicit accessible action-control labels.
 
 ## Scope and next milestones
 
-This is a local development alpha. It does **not** authenticate the demo agents, perform real authorization, send external notifications, conceal tickets between users, or provide an immutable/tamper-evident event store. Keep the server bound to loopback and use only invented incidents. SQLite data exists only in the configured local database; the queue is designed for small demo datasets, not high-volume workloads. Security classification is merely a suggestion, not incident-response advice. Next increments: authenticated roles and team boundaries, ticket pagination, background checks, policy versioning, external delivery retry adapters, business-hour calendars, and independent evaluation. No paid software or cloud account is required after dependency installation.
+This is a local development alpha with authenticated roles and team boundaries. It does **not** send external notifications, support per-user read state, provide an immutable/tamper-evident event store or establish production readiness. Keep the server bound to loopback and use only invented incidents. SQLite data exists only in the configured local database; the queue is designed for small demo datasets, not high-volume workloads. Security classification is merely a suggestion, not incident-response advice. Next increments: account recovery, team administration interface, ticket pagination, background checks, policy versioning, external delivery retry adapters, business-hour calendars, and independent evaluation. No paid software or cloud account is required after dependency installation.

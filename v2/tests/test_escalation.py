@@ -7,7 +7,8 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 from desk.api import create_app
 from desk.service import Desk
-from desk import escalation
+from desk import escalation,auth
+from support import setup_accounts,session_client
 
 
 class EscalationTests(unittest.TestCase):
@@ -16,10 +17,13 @@ class EscalationTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.path=Path(tmp.name)/"desk.db"
         self.now=datetime(2026,12,23,12,tzinfo=timezone.utc)
-        self.app=create_app(self.path,lambda:self.now)
-        self.client=TestClient(self.app)
-        self.client.__enter__()
-        self.addCleanup(self.client.__exit__,None,None,None)
+        self.app=create_app(self.path,lambda:self.now,testing=True)
+        self.lifespan=TestClient(self.app)
+        self.lifespan.__enter__()
+        self.addCleanup(self.lifespan.__exit__,None,None,None)
+        setup_accounts(self.app.state.desk)
+        self.client=session_client(self.app,"alex",self)
+        self.token=self.client.cookies.get(auth.COOKIE)
 
     def ticket(self,ref="test-0001"):
         return self.client.post("/api/tickets",json={"client_ref":ref,"title":"VPN timeout",
@@ -36,7 +40,7 @@ class EscalationTests(unittest.TestCase):
 
     def act(self,ident,version,action,**kw):
         return self.client.post(f"/api/tickets/{ident}/actions",json={
-            "expected_version":version,"action":action,"actor":"Alex Chen",**kw})
+            "expected_version":version,"action":action,**kw})
 
     def test_due_boundary_and_no_read_side_effect(self):
         self.ticket()
@@ -131,7 +135,7 @@ class EscalationTests(unittest.TestCase):
             original(*args)
             raise RuntimeError("simulated local transaction failure")
         with patch("desk.escalation.deliver",side_effect=fail):
-            with self.assertRaises(RuntimeError):desk.deliver_escalations()
+            with self.assertRaises(RuntimeError):desk.deliver_escalations(self.token)
         self.assertEqual(self.inbox()[0]["status"],"pending")
         self.assertEqual(self.deliver()["delivered"],1)
 
@@ -142,7 +146,7 @@ class EscalationTests(unittest.TestCase):
         self.scan()
         self.deliver()
         reopened=Desk(self.path,lambda:self.now)
-        self.assertEqual(len(reopened.escalation_inbox()),4)
+        self.assertEqual(len(reopened.escalation_inbox(self.token)),4)
         page=self.inbox("/api/escalations?limit=2")
         older=self.inbox(f"/api/escalations?limit=2&before={page[-1]['id']}")
         self.assertEqual(len({x["id"] for x in page+older}),4)
@@ -156,8 +160,8 @@ class EscalationTests(unittest.TestCase):
         conn.commit()
         conn.close()
         upgraded=Desk(self.path,lambda:self.now)
-        self.assertEqual(upgraded.escalation_inbox(),[])
-        self.assertEqual(upgraded.detail(ident)["title"],"VPN timeout")
+        self.assertEqual(upgraded.escalation_inbox(self.token),[])
+        self.assertEqual(upgraded.detail(ident,self.token)["title"],"VPN timeout")
 
 
 if __name__=="__main__":

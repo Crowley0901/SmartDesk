@@ -6,19 +6,23 @@ from concurrent.futures import ThreadPoolExecutor
 from fastapi.testclient import TestClient
 from desk.api import create_app
 from desk.triage import suggest
+from support import setup_accounts,session_client,HEADERS
 
 class TestDesk(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
         self.path=Path(self.tmp.name)/"desk.db"
         self.now=datetime(2026,12,23,12,tzinfo=timezone.utc)
-        self.app=create_app(self.path,lambda:self.now)
-        self.client=TestClient(self.app);self.client.__enter__();self.addCleanup(self.client.__exit__,None,None,None)
+        self.app=create_app(self.path,lambda:self.now,testing=True)
+        self.lifespan=TestClient(self.app);self.lifespan.__enter__();self.addCleanup(self.lifespan.__exit__,None,None,None)
+        setup_accounts(self.app.state.desk)
+        self.clients={u:session_client(self.app,u,self) for u in ("alex","morgan")}
+        self.client=self.clients["alex"]
     def create(self,ref="ticket-0001",**kw):
         payload={"client_ref":ref,"title":"VPN timeout","description":"Remote staff cannot connect to the VPN","impact":"team",**kw}
         return self.client.post("/api/tickets",json=payload)
-    def act(self,id,version,action,actor="Alex Chen",**kw):
-        return self.client.post(f"/api/tickets/{id}/actions",json={"expected_version":version,"action":action,"actor":actor,**kw})
+    def act(self,id,version,action,actor="alex",**kw):
+        return self.clients[actor].post(f"/api/tickets/{id}/actions",json={"expected_version":version,"action":action,**kw})
     def get(self,id):return self.client.get(f"/api/tickets/{id}").json()
     def test_health(self):self.assertEqual(self.client.get("/api/health").json()["status"],"ok")
     def test_creation_and_prediction(self):
@@ -39,7 +43,7 @@ class TestDesk(unittest.TestCase):
     def test_ack_response_and_version(self):
         id=self.create().json()["id"];self.now+=timedelta(minutes=30)
         a=self.act(id,1,"acknowledge").json()
-        self.assertEqual((a["status"],a["version"],a["assignee"],a["sla"]["response"]["state"]),("Acknowledged",2,"Alex Chen","met"))
+        self.assertEqual((a["status"],a["version"],a["assignee"],a["sla"]["response"]["state"]),("Acknowledged",2,"alex","met"))
     def test_response_breach_persists(self):
         id=self.create().json()["id"];self.now+=timedelta(minutes=61)
         self.assertEqual(self.get(id)["sla"]["response"]["state"],"breached")
@@ -53,9 +57,9 @@ class TestDesk(unittest.TestCase):
         self.assertEqual(self.act(id,1,"note",note="obsolete").status_code,409);self.assertEqual(len(self.get(id)["events"]),2)
     def test_actor_assignment_guard(self):
         id=self.create().json()["id"];self.act(id,1,"acknowledge")
-        self.assertEqual(self.act(id,2,"start",actor="Morgan Lee").status_code,409)
-        self.assertEqual(self.act(id,2,"assign",assignee="Morgan Lee").status_code,200)
-        self.assertEqual(self.act(id,3,"start",actor="Morgan Lee").status_code,200)
+        self.assertEqual(self.act(id,2,"start",actor="morgan").status_code,409)
+        self.assertEqual(self.act(id,2,"assign",assignee="morgan").status_code,200)
+        self.assertEqual(self.act(id,3,"start",actor="morgan").status_code,200)
     def test_full_lifecycle(self):
         id=self.create().json()["id"]
         self.act(id,1,"acknowledge");self.act(id,2,"start")

@@ -5,10 +5,9 @@ from pathlib import Path
 import hashlib
 import json
 import sqlite3
-from . import escalation
+from . import escalation, auth
 
 POLICY={"Critical":(15,240),"High":(60,480),"Normal":(240,1440)}
-AGENTS=("Alex Chen","Morgan Lee","Sam Rivera")
 CATEGORIES=("Access","Network","Hardware","Software","Security","General")
 STATUSES=("Open","Acknowledged","In progress","Resolved","Closed")
 
@@ -42,15 +41,20 @@ class Desk:
         self.path=Path(path);self.clock=clock
         self.path.parent.mkdir(parents=True,exist_ok=True)
         with self.connect() as db:
+            old_columns={r["name"] for r in db.execute("PRAGMA table_info(tickets)")}
+            if old_columns and "team" not in old_columns:
+                raise RuntimeError("Legacy unauthenticated database; use a new database path. Existing data was not changed.")
+            db.executescript(auth.SCHEMA)
             db.executescript("""
             CREATE TABLE IF NOT EXISTS tickets (
-              id INTEGER PRIMARY KEY, client_ref TEXT NOT NULL UNIQUE, request_sha TEXT NOT NULL,
+              id INTEGER PRIMARY KEY, client_ref TEXT NOT NULL, request_sha TEXT NOT NULL,
+              team TEXT NOT NULL REFERENCES teams(name), created_by TEXT NOT NULL REFERENCES accounts(username),
               title TEXT NOT NULL, description TEXT NOT NULL, impact TEXT NOT NULL,
               suggested TEXT NOT NULL, category TEXT NOT NULL, priority TEXT NOT NULL,
-              sla_priority TEXT NOT NULL, status TEXT NOT NULL, assignee TEXT,
+              sla_priority TEXT NOT NULL, status TEXT NOT NULL, assignee TEXT REFERENCES accounts(username),
               created_at TEXT NOT NULL, updated_at TEXT NOT NULL, version INTEGER NOT NULL,
               response_due TEXT NOT NULL, resolution_due TEXT NOT NULL,
-              acknowledged_at TEXT, resolved_at TEXT, closed_at TEXT
+              acknowledged_at TEXT, resolved_at TEXT, closed_at TEXT, UNIQUE(team,client_ref)
             );
             CREATE TABLE IF NOT EXISTS events(
               id INTEGER PRIMARY KEY,ticket_id INTEGER NOT NULL REFERENCES tickets(id),
@@ -59,6 +63,7 @@ class Desk:
               version INTEGER NOT NULL, UNIQUE(ticket_id,version)
             );
             CREATE INDEX IF NOT EXISTS tickets_status_due ON tickets(status,resolution_due);
+            CREATE INDEX IF NOT EXISTS tickets_team_id ON tickets(team,id DESC);
             """)
             db.executescript(escalation.SCHEMA)
     @contextmanager
@@ -85,27 +90,35 @@ class Desk:
     def event(self,db,row,action,actor,note,before=None):
         db.execute("INSERT INTO events(ticket_id,action,actor,note,before_state,after_state,occurred_at,version) VALUES(?,?,?,?,?,?,?,?)",
             (row["id"],action,actor,note,canonical(self.snapshot(before)) if before else None,canonical(self.snapshot(row)),row["updated_at"],row["version"]))
-    def create(self,request):
+    def create(self,request,token):
         from .triage import suggest
         payload=request.model_dump()
-        sha=hashlib.sha256(canonical(payload).encode()).hexdigest()
         prediction=suggest(payload["title"],payload["description"],payload["impact"])
         priority=prediction["priority"];response,resolution=POLICY[priority]
         now=self.clock();t=stamp(now)
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            existing=db.execute("SELECT * FROM tickets WHERE client_ref=?",(payload["client_ref"],)).fetchone()
+            user=auth.require(db,token,("admin","agent"))
+            team=payload.pop("team") or user["team"]
+            auth.scope(user,team)
+            if not db.execute("SELECT 1 FROM teams WHERE name=?",(team,)).fetchone():
+                raise Problem(404,"Team not found.")
+            sha=hashlib.sha256(canonical({**payload,"team":team}).encode()).hexdigest()
+            existing=db.execute("SELECT * FROM tickets WHERE team=? AND client_ref=?",(team,payload["client_ref"])).fetchone()
             if existing:
                 if existing["request_sha"]!=sha:raise Problem(409,"Reference already used for another request.")
                 return self.public(dict(existing),now),False
-            cursor=db.execute("""INSERT INTO tickets(client_ref,request_sha,title,description,impact,suggested,category,priority,sla_priority,status,created_at,updated_at,version,response_due,resolution_due) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-              (payload["client_ref"],sha,payload["title"],payload["description"],payload["impact"],canonical(prediction),prediction["category"],priority,priority,"Open",t,t,1,stamp(now+timedelta(minutes=response)),stamp(now+timedelta(minutes=resolution))))
+            cursor=db.execute("""INSERT INTO tickets(client_ref,request_sha,team,created_by,title,description,impact,suggested,category,priority,sla_priority,status,created_at,updated_at,version,response_due,resolution_due) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+              (payload["client_ref"],sha,team,user["username"],payload["title"],payload["description"],payload["impact"],canonical(prediction),prediction["category"],priority,priority,"Open",t,t,1,stamp(now+timedelta(minutes=response)),stamp(now+timedelta(minutes=resolution))))
             row=self.get(db,cursor.lastrowid)
-            self.event(db,row,"created","requester","Initial local triage suggestion")
+            self.event(db,row,"created",user["username"],"Initial local triage suggestion")
             return self.public(row,now),True
-    def detail(self,ident):
+    def detail(self,ident,token):
         with self.connect() as db:
+            db.execute("BEGIN")
+            user=auth.require(db,token)
             row=self.get(db,ident)
+            auth.scope(user,row["team"])
             events=[]
             for r in db.execute("SELECT * FROM events WHERE ticket_id=? ORDER BY version",(ident,)):
                 d=dict(r)
@@ -113,14 +126,16 @@ class Desk:
                     if d[key]:d[key]=json.loads(d[key])
                 events.append(d)
             return {**self.public(row,self.clock()),"events":events}
-    def change(self,ident,request):
+    def change(self,ident,request,token):
         p=request.model_dump()
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
+            user=auth.require(db,token,("admin","agent"))
             row=self.get(db,ident)
+            auth.scope(user,row["team"])
             if row["version"]!=p["expected_version"]:raise Problem(409,"Stale ticket version; refresh before retrying.")
             if row["status"]=="Closed":raise Problem(409,"Closed incidents are immutable; create a linked follow-up externally.")
-            action=p["action"];actor=p["actor"];note=p["note"]
+            action=p["action"];actor=user["username"];note=p["note"]
             now=self.clock();t=stamp(now)
             if date(row["updated_at"])>now:raise Problem(409,"System clock moved backwards.")
             changes={}
@@ -132,6 +147,8 @@ class Desk:
                 changes={"status":"In progress"}
             elif action=="assign":
                 if not p["assignee"] or row["status"] not in ("Acknowledged","In progress"):raise Problem(409,"Assign an active acknowledged incident.")
+                candidate=db.execute("SELECT username FROM accounts WHERE username=? AND active=1 AND role IN ('admin','agent') AND (team=? OR role='admin')",(p["assignee"],row["team"])).fetchone()
+                if not candidate:raise Problem(422,"Select an active agent assigned to this team.")
                 if row["assignee"]==p["assignee"]:raise Problem(409,"Incident already assigned to that agent.")
                 changes={"assignee":p["assignee"]}
             elif action=="classify":
@@ -167,9 +184,14 @@ class Desk:
             escalation.detect(db,row,now,stamp)
             escalation.detect(db,updated,now,stamp)
             return self.public(updated,now)
-    def queue(self,status=None):
+    def queue(self,token,status=None):
         with self.connect() as db:
-            rows=[dict(r) for r in db.execute("SELECT * FROM tickets"+(" WHERE status=?" if status else "")+" ORDER BY id DESC",(status,) if status else ())]
+            db.execute("BEGIN")
+            user=auth.require(db,token)
+            clauses=[];params=[]
+            if user["role"]!="admin":clauses.append("team=?");params.append(user["team"])
+            if status:clauses.append("status=?");params.append(status)
+            rows=[dict(r) for r in db.execute("SELECT * FROM tickets"+(" WHERE "+" AND ".join(clauses) if clauses else "")+" ORDER BY id DESC",params)]
         now=self.clock()
         out=[self.public(row,now) for row in rows]
         def rank(r):
@@ -177,8 +199,8 @@ class Desk:
             breached=any(v["state"]=="breached" and not v["completed_at"] for v in r["sla"].values())
             return (not active,not breached,POLICY[r["priority"]][0],r["resolution_due"],r["id"])
         return sorted(out,key=rank)
-    def metrics(self):
-        rows=self.queue()
+    def metrics(self,token):
+        rows=self.queue(token)
         return {"total":len(rows),"active":sum(r["status"] not in ("Resolved","Closed") for r in rows),
                 "response_breached":sum(r["sla"]["response"]["state"]=="breached" for r in rows),
                 "resolution_breached":sum(r["sla"]["resolution"]["state"]=="breached" for r in rows),
@@ -186,36 +208,42 @@ class Desk:
                   "breached":[k for k,v in r["sla"].items() if v["state"]=="breached" and not v["completed_at"]]}
                   for r in rows if r["status"] not in ("Resolved","Closed") and any(v["state"]=="breached" and not v["completed_at"] for v in r["sla"].values())]}
 
-    def scan_escalations(self):
+    def scan_escalations(self,token):
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
+            auth.require(db,token,("admin",))
             now=self.clock()
             rows=db.execute("SELECT * FROM tickets ORDER BY id").fetchall()
             created=sum(escalation.detect(db,row,now,stamp) for row in rows)
             return {"scanned":len(rows),"created":created,"checked_at":stamp(now)}
 
-    def deliver_escalations(self,limit=100):
+    def deliver_escalations(self,token,limit=100):
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
+            auth.require(db,token,("admin",))
             now=self.clock()
             count=escalation.deliver(db,now,stamp,limit)
             return {"delivered":count,"delivered_at":stamp(now)}
 
-    def escalation_inbox(self,limit=100,before=None):
+    def escalation_inbox(self,token,limit=100,before=None):
         with self.connect() as db:
-            return escalation.list_items(db,limit,before)
+            db.execute("BEGIN")
+            user=auth.require(db,token)
+            return escalation.list_items(db,limit,before,None if user["role"]=="admin" else user["team"])
 
-    def read_escalation(self,ident):
+    def read_escalation(self,ident,token):
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
+            user=auth.require(db,token,("admin","agent"))
             now=self.clock()
-            row=db.execute("SELECT * FROM escalations WHERE id=?",(ident,)).fetchone()
+            row=db.execute("SELECT e.*,t.team FROM escalations e JOIN tickets t ON t.id=e.ticket_id WHERE e.id=?",(ident,)).fetchone()
             if row is None:
                 raise Problem(404,"Escalation not found.")
+            auth.scope(user,row["team"])
             if row["delivered_at"] is None:
                 raise Problem(409,"Escalation has not been delivered.")
             if row["read_at"] is None:
                 if now < date(row["delivered_at"]):
                     raise Problem(409,"System clock moved backwards.")
-                db.execute("UPDATE escalations SET read_at=? WHERE id=?",(stamp(now),ident))
+                db.execute("UPDATE escalations SET read_at=?,read_by=? WHERE id=?",(stamp(now),user["username"],ident))
             return escalation.display(db.execute("SELECT * FROM escalations WHERE id=?",(ident,)).fetchone())

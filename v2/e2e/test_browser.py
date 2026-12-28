@@ -10,6 +10,10 @@ import unittest
 from pathlib import Path
 from urllib.request import urlopen
 from playwright.sync_api import sync_playwright,expect
+from desk.service import Desk
+from desk import auth
+
+PASSWORD="fictional-browser-password-123"
 
 ROOT=Path(__file__).resolve().parents[1]
 class Browser(unittest.TestCase):
@@ -19,6 +23,12 @@ class Browser(unittest.TestCase):
         with socket.socket() as s:s.bind(("127.0.0.1",0));port=s.getsockname()[1]
         cls.url=f"http://127.0.0.1:{port}"
         env={**os.environ,"SMARTDESK_V2_DB":str(Path(cls.tmp.name)/"browser.db")}
+        desk=Desk(env["SMARTDESK_V2_DB"])
+        with desk.connect() as db:
+            auth.add_team(db,"support");auth.add_team(db,"network")
+            auth.add_account(db,"admin",PASSWORD,"admin","support")
+            auth.add_account(db,"viewer",PASSWORD,"viewer","support")
+            auth.add_account(db,"network-agent",PASSWORD,"agent","network")
         cls.server=subprocess.Popen([sys.executable,"-m","uvicorn","desk.api:app","--port",str(port)],cwd=ROOT,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         cls.addClassCleanup(cls.stop)
         for _ in range(100):
@@ -42,8 +52,17 @@ class Browser(unittest.TestCase):
     def capture(self,name):
         if os.getenv("SMARTDESK_SCREENSHOTS"):
             root=Path(os.environ["SMARTDESK_SCREENSHOTS"]);root.mkdir(parents=True,exist_ok=True);self.page.screenshot(path=str(root/name),full_page=True)
+    def signin(self,username="admin"):
+        p=self.page
+        p.get_by_label("Username",exact=True).fill(username)
+        p.get_by_label("Password",exact=True).fill(PASSWORD)
+        p.get_by_role("button",name="Sign in",exact=True).click()
+        expect(p.locator("#identity")).to_contain_text(username)
+        expect(p.locator("#workspace")).to_be_visible()
+
     def new(self,title,desc):
-        p=self.page;p.goto(self.url);p.get_by_role("button",name="+ New incident").click()
+        p=self.page;p.goto(self.url);self.signin()
+        p.get_by_role("button",name="+ New incident").click()
         p.get_by_label("Title",exact=True).fill(title);p.get_by_label("Description",exact=True).fill(desc)
         p.get_by_role("button",name="Create incident").click()
         expect(p.locator("#detail h2")).to_have_text(title)
@@ -83,4 +102,21 @@ class Browser(unittest.TestCase):
         expect(self.page.locator(".suggested")).to_contain_text("Access")
         self.assertEqual(self.page.evaluate("document.documentElement.scrollWidth"),390)
         self.capture("mobile-triage.png");self.assertFalse(self.errors)
+    def test_session_and_team_visibility(self):
+        self.new("Scoped support incident","A fictional support request for scope checks.")
+        p=self.page
+        p.get_by_role("button",name="Sign out").click()
+        expect(p.locator("#login-box")).to_be_visible()
+        self.signin("network-agent")
+        expect(p.locator("#queue")).not_to_contain_text("Scoped support incident")
+        expect(p.locator("#scan-escalations")).to_be_hidden()
+        p.get_by_role("button",name="Sign out").click()
+        self.signin("viewer")
+        expect(p.locator("#queue")).to_contain_text("Scoped support incident")
+        expect(p.get_by_role("button",name="+ New incident")).to_be_hidden()
+        p.locator("#queue .ticket").filter(has_text="Scoped support incident").click()
+        expect(p.locator("#detail h2")).to_have_text("Scoped support incident")
+        expect(p.get_by_role("button",name="Apply action")).to_have_count(0)
+        self.assertFalse(self.errors)
+
 if __name__=="__main__":unittest.main()
