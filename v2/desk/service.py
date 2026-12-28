@@ -5,6 +5,7 @@ from pathlib import Path
 import hashlib
 import json
 import sqlite3
+import re
 from . import escalation, auth
 
 POLICY={"Critical":(15,240),"High":(60,480),"Normal":(240,1440)}
@@ -201,6 +202,44 @@ class Desk:
             breached=any(v["state"]=="breached" and not v["completed_at"] for v in r["sla"].values())
             return (not active,not breached,POLICY[r["priority"]][0],r["resolution_due"],r["id"])
         return sorted(out,key=rank)
+    def queue_page(self, token, *, status=None, priority=None, team=None, search=None, limit=20, offset=0):
+        """Stable ranked page within one authorized SQLite read snapshot."""
+        if not 1 <= limit <= 100 or not 0 <= offset <= 1000000:
+            raise Problem(422, "Invalid queue page.")
+        now = self.clock()
+        with self.connect() as db:
+            db.execute("BEGIN")
+            user = auth.require(db, token)
+            if team:
+                auth.scope(user, team)
+            clauses, params = [], []
+            for key, value in (("team", team if user["role"] == "admin" else user["team"]),
+                               ("status", status), ("priority", priority)):
+                if value:
+                    clauses.append(key+"=?")
+                    params.append(value)
+            if search and search.strip():
+                query = search.strip()
+                # Unicode case folding handles Spanish text; instr treats % and _ literally.
+                db.create_function("fold_text", 1, lambda value: value.casefold(), deterministic=True)
+                match = re.fullmatch(r"(?:inc-)?([0-9]{1,19})", query, flags=re.ASCII|re.IGNORECASE)
+                ident = int(match.group(1)) if match else 0
+                ident = ident if 1 <= ident <= 2**63-1 else 0
+                clauses.append("(instr(fold_text(title),?)>0 OR instr(fold_text(description),?)>0 OR id=?)")
+                params.extend((query.casefold(), query.casefold(), ident))
+            where = " WHERE "+" AND ".join(clauses) if clauses else ""
+            total = db.execute("SELECT COUNT(*) FROM tickets"+where, params).fetchone()[0]
+            rows = db.execute("SELECT * FROM tickets"+where+"""
+                ORDER BY (status IN ('Resolved','Closed')),
+                  NOT ((acknowledged_at IS NULL AND response_due<?)
+                    OR (resolved_at IS NULL AND resolution_due<?)),
+                  CASE priority WHEN 'Critical' THEN 0 WHEN 'High' THEN 1 ELSE 2 END,
+                  resolution_due, id
+                LIMIT ? OFFSET ?""", (*params, stamp(now), stamp(now), limit, offset)).fetchall()
+            items = [self.public(row, now) for row in rows]
+        return {"items":items,"total":total,"limit":limit,"offset":offset,
+                "has_next":offset+len(items)<total,"has_previous":offset>0}
+
     def metrics(self,token):
         rows=self.queue(token)
         return {"total":len(rows),"active":sum(r["status"] not in ("Resolved","Closed") for r in rows),
@@ -209,6 +248,19 @@ class Desk:
                 "escalation_queue":[{"id":r["id"],"title":r["title"],"priority":r["priority"],
                   "breached":[k for k,v in r["sla"].items() if v["state"]=="breached" and not v["completed_at"]]}
                   for r in rows if r["status"] not in ("Resolved","Closed") and any(v["state"]=="breached" and not v["completed_at"] for v in r["sla"].values())]}
+
+    def metrics_summary(self, token):
+        now = stamp(self.clock())
+        with self.connect() as db:
+            db.execute("BEGIN")
+            user = auth.require(db, token)
+            where, args = ("", ()) if user["role"] == "admin" else (" WHERE team=?", (user["team"],))
+            row = db.execute("""SELECT COUNT(*) AS total,
+                COUNT(CASE WHEN status NOT IN ('Resolved','Closed') THEN 1 END) AS active,
+                COUNT(CASE WHEN COALESCE(acknowledged_at,?)>response_due THEN 1 END) AS response_breached,
+                COUNT(CASE WHEN COALESCE(resolved_at,?)>resolution_due THEN 1 END) AS resolution_breached
+                FROM tickets"""+where, (now, now, *args)).fetchone()
+            return dict(row)
 
     def scan_escalations(self,token):
         with self.connect() as db:

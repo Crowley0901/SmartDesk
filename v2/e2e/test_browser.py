@@ -152,4 +152,27 @@ class Browser(unittest.TestCase):
         expect(p.get_by_role("button",name="Apply action")).to_have_count(0)
         self.assertFalse(self.errors)
 
+    def test_z_search_and_paginated_queue(self):
+        p=self.page;p.goto(self.url);self.signin()
+        for i in range(22):
+            response=p.request.post(self.url+"/api/tickets",headers={"X-SmartDesk-Request":"1"},
+                data={"client_ref":f"browser-queue-{i:03d}","title":f"Pagination sample {i:03d}",
+                      "description":"Fictional incident for queue validation.", "team":"support"})
+            self.assertEqual(response.status,201)
+        p.get_by_label("Search incidents").fill("Pagination sample")
+        p.get_by_role("button",name="Apply filters").click()
+        expect(p.locator("#queue-count")).to_have_text("1–20 of 22 incidents")
+        expect(p.locator("#queue .ticket")).to_have_count(20)
+        p.get_by_role("button",name="Next",exact=True).click()
+        expect(p.locator("#queue-count")).to_have_text("21–22 of 22 incidents")
+        expect(p.locator("#queue .ticket")).to_have_count(2)
+        p.get_by_role("button",name="Previous",exact=True).click()
+        expect(p.locator("#queue-count")).to_have_text("1–20 of 22 incidents")
+        p.get_by_label("Search incidents").fill("Pagination sample 021")
+        p.get_by_role("button",name="Apply filters").click()
+        expect(p.locator("#queue-count")).to_have_text("1–1 of 1 incidents")
+        expect(p.locator("#queue .ticket")).to_contain_text("Pagination sample 021")
+        self.capture("queue-search.png")
+        self.assertFalse(self.errors)
+
 if __name__=="__main__":unittest.main()

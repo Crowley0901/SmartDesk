@@ -1,6 +1,6 @@
 # SmartDesk v2 | Service Operations
 
-**Alpha 4 · Authenticated account and service operations.** A service desk for fictional internal support incidents with explainable English/Spanish triage, auditable human decisions, and service-level clocks. The original public SmartDesk v1 remains unchanged.
+**Alpha 6 · Authenticated operations and searchable incident queues.** A service desk for fictional internal support incidents with explainable English/Spanish triage, auditable human decisions, and service-level clocks. The original public SmartDesk v1 remains unchanged.
 
 ## Verified browser screenshots (alpha 3)
 
@@ -11,6 +11,10 @@
 ## What problem does it solve?
 
 Support teams must acknowledge requests, route them, manage handoffs and resolve issues against deadlines. A classification suggestion alone cannot deliver that workflow. SmartDesk stores the original recommendation, a controlled ticket lifecycle, agent decisions and immutable initial deadlines, so the application can surface overdue work without rewriting history.
+
+## Searchable incident queue (alpha 6)
+
+Filter by status, priority, team (administrator only) and literal Unicode text in title or description. Exact numeric or INC-style identifiers are also accepted. Each request checks team scope before counting or selecting records. The page uses the existing SLA ranking and a deterministic ID tie-breaker, with consistent count and records in one SQLite read transaction. The interface fetches 20 incidents at a time; metrics represent the entire authorized scope, not the filtered page. Results can shift between pages when incidents change. The legacy list and metrics endpoints remain compatible.
 
 ## Architecture
 
@@ -151,7 +155,9 @@ The [16 labeled synthetic smoke cases](examples/evaluation.json) and [recorded e
 | GET /api/health | Health |
 | POST /api/triage | Preview local suggestion |
 | POST /api/tickets | Create or replay by client reference |
-| GET /api/tickets?status=Open | Sorted work queue |
+| GET /api/tickets?status=Open | Legacy sorted work queue |
+| GET /api/queue?search=VPN&priority=High&limit=20&offset=0 | Authorized ranked page, total and navigation metadata |
+| GET /api/metrics/summary | Scoped aggregate metrics without returning incident records |
 | GET /api/tickets/{id} | Incident, deadlines, suggestion and events |
 | POST /api/tickets/{id}/actions | Version-checked lifecycle or review action |
 | GET /api/metrics | Queue counts and active overdue escalations |
@@ -175,4 +181,4 @@ python -m unittest discover -s e2e -v
 
 ## Scope and next milestones
 
-This is a local development alpha with authenticated roles and team boundaries. It does **not** send external notifications, support per-user read state, provide an immutable/tamper-evident event store or establish production readiness. Keep the server bound to loopback and use only invented incidents. SQLite data exists only in the configured local database; the queue is designed for small demo datasets, not high-volume workloads. Security classification is merely a suggestion, not incident-response advice. Next increments: self-service recovery with verified identity, team/role lifecycle policies, ticket pagination, background checks, policy versioning, external delivery retry adapters, business-hour calendars, and independent evaluation. No paid software or cloud account is required after dependency installation.
+This is a local development alpha with authenticated roles and team boundaries. It does **not** send external notifications, support per-user read state, provide an immutable/tamper-evident event store or establish production readiness. Keep the server bound to loopback and use only invented incidents. SQLite data exists only in the configured local database. The queue uses bounded SQL pages and scoped aggregate metrics; case-folded substring search scans matching rows and offset pages can shift as incidents change. High-volume workloads have not been benchmarked. Security classification is merely a suggestion, not incident-response advice. Next increments: self-service recovery with verified identity, team/role lifecycle policies, indexed full-text search and background checks, policy versioning, external delivery retry adapters, business-hour calendars, and independent evaluation. No paid software or cloud account is required after dependency installation.

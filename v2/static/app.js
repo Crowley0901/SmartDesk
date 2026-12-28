@@ -2,6 +2,7 @@
 const $ = id => document.getElementById(id);
 const el = (tag,txt,cls) => {const n=document.createElement(tag);if(txt!==undefined)n.textContent=txt;if(cls)n.className=cls;return n;};
 let selected=null,selectionVersion=0,loading=false,pendingRef=null,session=null,authEpoch=0,adminBefore=null,adminEpoch=0,resetTarget=null;
+let queueEpoch=0,queueOffset=0,queueFilters={};const queueLimit=20;
 const categories=["Access","Network","Hardware","Software","Security","General"],priorities=["Normal","High","Critical"];
 function notify(message,error=false){$("notice").textContent=message;$("notice").className=error?"error":""}
 async function api(path,body){
@@ -13,7 +14,7 @@ async function api(path,body){
  return d;
 }
 function showLogin(){
- authEpoch++;selectionVersion++;escalationEpoch++;adminEpoch++;session=null;selected=null;pendingRef=null;
+ authEpoch++;selectionVersion++;escalationEpoch++;adminEpoch++;queueEpoch++;queueOffset=0;queueFilters={};$("queue-filter").reset();$("queue-count").textContent="";$("queue-prev").disabled=true;$("queue-next").disabled=true;session=null;selected=null;pendingRef=null;
  $("workspace").hidden=true;$("login-box").hidden=false;$("logout").hidden=true;$("identity").textContent="Local workspace";
  if($("dialog").open)$("dialog").close();
  if($("reset-dialog").open)$("reset-dialog").close();resetTarget=null;
@@ -30,6 +31,7 @@ async function enter(user){
  $("new-ticket").hidden=user.role==="viewer";$("scan-escalations").hidden=user.role!=="admin";$("admin-toggle").hidden=user.role!=="admin";
  const teams=await api("/api/teams");
  $("new-team").replaceChildren(...teams.map(t=>new Option(t,t)));$("new-team").value=user.team;
+ $("queue-team-label").hidden=user.role!=="admin";$("team-filter").replaceChildren(new Option("All teams",""),...teams.map(t=>new Option(t,t)));
  await refresh();
 }
 function adminStatus(message,error=false){$("admin-status").textContent=message;$("admin-status").classList.toggle("error",error)}
@@ -40,6 +42,9 @@ async function loadAdmin(append=false){
  const result=await api("/api/admin"+(append&&adminBefore?"?before="+adminBefore:""));
  if(epoch!==adminEpoch||session?.role!=="admin")return;
  if(!append){
+  const teamSelect=$("team-filter"), teamValue=teamSelect.value;
+  teamSelect.replaceChildren(new Option("All teams",""),...result.teams.map(t=>new Option(t.name,t.name)));
+  if(result.teams.some(t=>t.name===teamValue))teamSelect.value=teamValue;
   $("team-list").replaceChildren(...result.teams.map(t=>directoryRow(t.name,t.active_accounts+" active accounts · "+t.active_incidents+" active incidents")));
   for(const id of ["account-team","new-team"]){const select=$(id),value=select.value;select.replaceChildren(...result.teams.map(t=>new Option(t.name,t.name)));if(result.teams.some(t=>t.name===value))select.value=value;else if(id==="new-team")select.value=session.team;}
   $("account-list").replaceChildren(...result.accounts.map(a=>{
@@ -101,7 +106,29 @@ async function loadEscalations(append=false){
 }
 $("scan-escalations").addEventListener("click",async()=>{const btn=$("scan-escalations");btn.disabled=true;try{const scan=await api("/api/escalations/scan",{});const delivery=await api("/api/escalations/deliver",{});notify(scan.created+" new breaches · "+delivery.delivered+" delivered locally.");await refresh()}catch(e){notify(e.message,true);await loadEscalations().catch(()=>{})}finally{btn.disabled=false}});
 $("more-escalations").addEventListener("click",async()=>{const btn=$("more-escalations");btn.disabled=true;try{await loadEscalations(true)}catch(e){notify(e.message,true)}finally{btn.disabled=false}});
-async function refresh(){const q=$("status-filter").value;const [items,m]=await Promise.all([api("/api/tickets"+(q?"?status="+encodeURIComponent(q):"")),api("/api/metrics"),loadEscalations()]);renderQueue(items);renderMetrics(m)}
+async function refresh(){
+ const epoch=++queueEpoch;
+ $("queue-prev").disabled=true;$("queue-next").disabled=true;
+ const query=new URLSearchParams({...queueFilters,limit:String(queueLimit),offset:String(queueOffset)});
+ const [page,m]=await Promise.all([api("/api/queue?"+query),api("/api/metrics/summary"),loadEscalations()]);
+ if(epoch!==queueEpoch)return;
+ if(queueOffset>0&&!page.items.length){queueOffset=Math.max(0,Math.floor((page.total-1)/queueLimit)*queueLimit);return refresh();}
+ renderQueue(page.items);renderMetrics(m);
+ $("queue-count").textContent=page.total?String(page.offset+1)+"–"+String(page.offset+page.items.length)+" of "+page.total+" incidents":"0 incidents";
+ $("queue-prev").disabled=!page.has_previous;$("queue-next").disabled=!page.has_next;
+}
+function submitQueueFilters(){
+ queueFilters={};
+ for(const [key,id] of [["search","search-filter"],["status","status-filter"],["priority","priority-filter"],["team","team-filter"]]){
+  const value=$(id).value.trim();if(value&&(key!=="team"||session?.role==="admin"))queueFilters[key]=value;
+ }
+ queueOffset=0;refresh().catch(e=>notify(e.message,true));
+}
+$("queue-filter").addEventListener("submit",e=>{e.preventDefault();submitQueueFilters()});
+$("clear-filters").addEventListener("click",()=>{$("queue-filter").reset();submitQueueFilters()});
+$("queue-prev").addEventListener("click",()=>{queueOffset=Math.max(0,queueOffset-queueLimit);refresh().catch(e=>notify(e.message,true))});
+$("queue-next").addEventListener("click",()=>{queueOffset+=queueLimit;refresh().catch(e=>notify(e.message,true))});
+
 async function selectTicket(id){const epoch=++selectionVersion;selected=id;try{const t=await api("/api/tickets/"+id);const agents=await api("/api/teams/"+encodeURIComponent(t.team)+"/agents");if(epoch!==selectionVersion)return;renderDetail(t,agents);await refresh()}catch(e){notify(e.message,true)}}
 function renderDetail(t,agents){const d=$("detail");d.replaceChildren(el("small","INC-"+String(t.id).padStart(4,"0")+" · Version "+t.version),el("h2",t.title),el("p",t.description));const facts=el("div",undefined,"facts");facts.append(tag(t.status),tag(t.priority),tag(t.category),tag(t.assignee||"Unassigned"),tag(t.team));d.append(facts);
 const grid=el("div",undefined,"deadline-grid");for(const [key,title] of [["response","First response"],["resolution","Resolution"]]){const x=t.sla[key];const c=el("div",undefined,"deadline");c.append(el("strong",title),el("p","Due: "+fmt(x.due_at)),tag(x.state),el("p","Completed: "+fmt(x.completed_at)));grid.append(c)}d.append(grid);
@@ -114,4 +141,4 @@ d.append(el("h3","Audit history"));for(const event of [...t.events].reverse()){c
 $("new-ticket").addEventListener("click",()=>{if(!pendingRef)pendingRef=crypto.randomUUID();$("dialog").showModal()});
 $("dismiss").addEventListener("click",()=>$("dialog").close());
 $("create-form").addEventListener("submit",async e=>{e.preventDefault();const form=e.currentTarget;const btn=form.querySelector("button[type=submit]");btn.disabled=true;const data=Object.fromEntries(new FormData(form));data.client_ref=pendingRef||crypto.randomUUID();pendingRef=data.client_ref;try{const t=await api("/api/tickets",data);pendingRef=null;form.reset();$("new-team").value=session.team;$("dialog").close();notify("Incident created.");await selectTicket(t.id)}catch(err){notify(err.message,true)}finally{btn.disabled=false}});
-$("refresh").addEventListener("click",()=>{if(selected)selectTicket(selected);else refresh().catch(e=>notify(e.message,true))});$("status-filter").addEventListener("change",()=>refresh().catch(e=>notify(e.message,true)));api("/api/me").then(enter).catch(()=>showLogin());
+$("refresh").addEventListener("click",()=>{if(selected)selectTicket(selected);else refresh().catch(e=>notify(e.message,true))});$("status-filter").addEventListener("change",submitQueueFilters);api("/api/me").then(enter).catch(()=>showLogin());

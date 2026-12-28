@@ -111,4 +111,42 @@ class TestDesk(unittest.TestCase):
     def test_invalid_action_fields(self):
         id=self.create().json()["id"];self.assertEqual(self.act(id,1,"note",priority="Normal",note="Hello").status_code,422)
 
+    def test_queue_pages_match_legacy_rank_and_summary(self):
+        first=self.create("queue-001").json()["id"]
+        self.now+=timedelta(minutes=65)
+        second=self.create("queue-002",impact="organization").json()["id"]
+        third=self.create("queue-003",title="Printer offline",description="Printer cannot print documents",impact="individual").json()["id"]
+        fourth=self.create("queue-004").json()["id"]
+        self.act(fourth,1,"acknowledge")
+        self.act(fourth,2,"start")
+        self.act(fourth,3,"resolve",note="Restored service.")
+        legacy=self.client.get("/api/tickets").json()
+        pages=[self.client.get("/api/queue",params={"limit":2,"offset":o}).json() for o in (0,2,4)]
+        self.assertEqual([r["id"] for p in pages for r in p["items"]],[r["id"] for r in legacy])
+        self.assertEqual(pages[0]["items"][0]["id"],first)
+        self.assertTrue(pages[0]["has_next"]);self.assertFalse(pages[0]["has_previous"])
+        self.assertFalse(pages[1]["has_next"]);self.assertTrue(pages[1]["has_previous"])
+        self.assertEqual(pages[2]["items"],[])
+        self.assertEqual(pages[2]["total"],4)
+        summary=self.client.get("/api/metrics/summary").json()
+        self.assertEqual(summary,{k:v for k,v in self.client.get("/api/metrics").json().items() if k!="escalation_queue"})
+
+    def test_queue_search_unicode_literal_and_identifier(self):
+        a=self.create("search-001",title="Conexión fallida %",description="The printer has no network connection").json()["id"]
+        b=self.create("search-002",title="Other incident",description="The service is under maintenance").json()["id"]
+        for term in ("CONEXIÓN","%","printer",f"INC-{a:04d}",str(a)):
+            with self.subTest(term=term):
+                self.assertEqual([r["id"] for r in self.client.get("/api/queue",params={"search":term}).json()["items"]],[a])
+        self.assertEqual(self.client.get("/api/queue",params={"search":"_"}).json()["total"],0)
+        self.assertEqual(self.client.get("/api/queue",params={"search":"<script>"}).json()["total"],0)
+
+    def test_queue_filter_combinations_and_limits(self):
+        a=self.create("filter-001").json()["id"]
+        b=self.create("filter-002",impact="organization").json()["id"]
+        self.act(a,1,"acknowledge")
+        query={"status":"Open","priority":"Critical","search":"VPN","limit":1}
+        self.assertEqual([r["id"] for r in self.client.get("/api/queue",params=query).json()["items"]],[b])
+        for params in ({"limit":0},{"limit":101},{"offset":-1},{"offset":1000001},{"priority":"urgent"},{"search":"x"*121}):
+            self.assertEqual(self.client.get("/api/queue",params=params).status_code,422)
+
 if __name__=="__main__":unittest.main()

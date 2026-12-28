@@ -123,4 +123,18 @@ class AuthTests(unittest.TestCase):
             self.assertEqual(db.execute("SELECT title FROM tickets").fetchone()[0],"Legacy incident")
             self.assertIsNone(db.execute("SELECT name FROM sqlite_master WHERE name='accounts'").fetchone())
 
+    def test_paginated_queue_scope_and_filtered_counts(self):
+        a=self.create(self.agent).json()["id"];b=self.create(self.other).json()["id"]
+        for client in (self.agent,self.viewer):
+            page=client.get("/api/queue",params={"search":"VPN","limit":1}).json()
+            self.assertEqual((page["total"],[r["id"] for r in page["items"]]),(1,[a]))
+            self.assertEqual(client.get("/api/queue",params={"search":f"INC-{b:04d}"}).json()["total"],0)
+            self.assertEqual(client.get("/api/queue",params={"team":"network"}).status_code,404)
+            self.assertEqual(client.get("/api/metrics/summary").json()["total"],1)
+        self.assertEqual(self.admin.get("/api/queue",params={"team":"network"}).json()["total"],1)
+        self.assertEqual(self.admin.get("/api/metrics/summary").json()["total"],2)
+        with TestClient(self.app) as client:
+            self.assertEqual(client.get("/api/queue").status_code,401)
+            self.assertEqual(client.get("/api/metrics/summary").status_code,401)
+
 if __name__=="__main__":unittest.main()
