@@ -1,0 +1,146 @@
+{
+  "dataset": "authored bilingual synthetic smoke cases; not independent field validation",
+  "cases": 16,
+  "correct": 16,
+  "accuracy": 1.0,
+  "languages": {
+    "en": {
+      "correct": 8,
+      "cases": 8
+    },
+    "es": {
+      "correct": 8,
+      "cases": 8
+    }
+  },
+  "confusion": [
+    {
+      "expected": "Access",
+      "predicted": "Access",
+      "count": 3
+    },
+    {
+      "expected": "General",
+      "predicted": "General",
+      "count": 4
+    },
+    {
+      "expected": "Hardware",
+      "predicted": "Hardware",
+      "count": 3
+    },
+    {
+      "expected": "Network",
+      "predicted": "Network",
+      "count": 2
+    },
+    {
+      "expected": "Security",
+      "predicted": "Security",
+      "count": 2
+    },
+    {
+      "expected": "Software",
+      "predicted": "Software",
+      "count": 2
+    }
+  ],
+  "details": [
+    {
+      "title": "Login problem",
+      "expected": "Access",
+      "predicted": "Access",
+      "abstained": false
+    },
+    {
+      "title": "Carpeta sin permiso",
+      "expected": "Access",
+      "predicted": "Access",
+      "abstained": false
+    },
+    {
+      "title": "Remote VPN unavailable",
+      "expected": "Network",
+      "predicted": "Network",
+      "abstained": false
+    },
+    {
+      "title": "Internet muy lento",
+      "expected": "Network",
+      "predicted": "Network",
+      "abstained": false
+    },
+    {
+      "title": "Printing stopped",
+      "expected": "Hardware",
+      "predicted": "Hardware",
+      "abstained": false
+    },
+    {
+      "title": "Teclado roto",
+      "expected": "Hardware",
+      "predicted": "Hardware",
+      "abstained": false
+    },
+    {
+      "title": "Calendar does not sync",
+      "expected": "Software",
+      "predicted": "Software",
+      "abstained": false
+    },
+    {
+      "title": "Excel se congela",
+      "expected": "Software",
+      "predicted": "Software",
+      "abstained": false
+    },
+    {
+      "title": "Suspicious email",
+      "expected": "Security",
+      "predicted": "Security",
+      "abstained": false
+    },
+    {
+      "title": "Cuenta comprometida",
+      "expected": "Security",
+      "predicted": "Security",
+      "abstained": false
+    },
+    {
+      "title": "Cafeteria menu",
+      "expected": "General",
+      "predicted": "General",
+      "abstained": true
+    },
+    {
+      "title": "Horario del comedor",
+      "expected": "General",
+      "predicted": "General",
+      "abstained": true
+    },
+    {
+      "title": "Unexpected behavior",
+      "expected": "General",
+      "predicted": "General",
+      "abstained": true
+    },
+    {
+      "title": "Necesito ayuda",
+      "expected": "General",
+      "predicted": "General",
+      "abstained": true
+    },
+    {
+      "title": "Locked screen",
+      "expected": "Hardware",
+      "predicted": "Hardware",
+      "abstained": false
+    },
+    {
+      "title": "Problemas de acceso",
+      "expected": "Access",
+      "predicted": "Access",
+      "abstained": false
+    }
+  ]
+}
