@@ -54,6 +54,8 @@ Open http://127.0.0.1:8000 and sign in with the password created during initiali
 
 ## Administration and account recovery (alpha 4)
 
+![Account administration with fictional accounts](docs/screenshots/account-administration.png)
+
 After bootstrap, sign in as an administrator and open **Administration**. Create a team, create an account with an initial password, inspect team and account directories, reset a password, or disable/re-enable access. All mutations recheck the administrator role inside a write transaction. The directory omits password hashes and session tokens; administrative history records only action, target, actor, source and non-secret metadata.
 
 - Resetting a password or changing activation revokes every session for that account. Re-enabling does not restore old sessions. A concurrent sign-in cannot issue a session using a password that has just been reset.
@@ -167,7 +169,7 @@ python -m playwright install chromium
 python -m unittest discover -s e2e -v
 ```
 
-Alpha.4 passes 52 local tests, including nine new administration and recovery tests. Five browser workflows are configured; see the latest branch CI for hosted verification.
+[Alpha.4 GitHub Actions](https://github.com/Crowley0901/SmartDesk/actions/runs/52400275122) passed all 52 API/service/NLP tests and five Chromium workflows, including account provisioning, password recovery, disabling/re-enabling access and team isolation. [Account administration screenshot](docs/screenshots/account-administration.png) was captured in the successful browser test.
 
 [Alpha.3 GitHub Actions](https://github.com/Crowley0901/SmartDesk/actions/runs/52397466859) passed 43 API/service/NLP tests and four Chromium workflows, including authentication, team isolation, viewer permissions, incident lifecycle, escalation inbox and mobile Spanish triage. Tests cover authorization, concurrent detection/delivery, deadline boundaries, transactional recovery, durable inbox, pagination, schema checks and the original lifecycle and triage behavior. All captures use invented incidents.
 
