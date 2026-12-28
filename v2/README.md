@@ -175,6 +175,8 @@ python -m playwright install chromium
 python -m unittest discover -s e2e -v
 ```
 
+[Alpha.6 GitHub Actions](https://github.com/Crowley0901/SmartDesk/actions/runs/52411910021) verified 56 API/service/NLP tests and six Chromium workflows (62 distinct checks). Coverage includes scoped counts, Unicode literal search, combined filters, deterministic SLA ranking, pagination and safe aggregate metrics.
+
 [Alpha.4 GitHub Actions](https://github.com/Crowley0901/SmartDesk/actions/runs/52400275122) passed all 52 API/service/NLP tests and five Chromium workflows, including account provisioning, password recovery, disabling/re-enabling access and team isolation. [Account administration screenshot](docs/screenshots/account-administration.png) was captured in the successful browser test.
 
 [Alpha.3 GitHub Actions](https://github.com/Crowley0901/SmartDesk/actions/runs/52397466859) passed 43 API/service/NLP tests and four Chromium workflows, including authentication, team isolation, viewer permissions, incident lifecycle, escalation inbox and mobile Spanish triage. Tests cover authorization, concurrent detection/delivery, deadline boundaries, transactional recovery, durable inbox, pagination, schema checks and the original lifecycle and triage behavior. All captures use invented incidents.
