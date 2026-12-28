@@ -1,6 +1,6 @@
 # SmartDesk v2 | Service Operations
 
-**Alpha 3 · Authenticated local portfolio project.** A service desk for fictional internal support incidents with explainable English/Spanish triage, auditable human decisions, and service-level clocks. The original public SmartDesk v1 remains unchanged.
+**Alpha 4 · Authenticated account and service operations.** A service desk for fictional internal support incidents with explainable English/Spanish triage, auditable human decisions, and service-level clocks. The original public SmartDesk v1 remains unchanged.
 
 ## Verified browser screenshots (alpha 3)
 
@@ -31,7 +31,7 @@ flowchart LR
 | desk/triage.py | Bilingual TF-IDF retrieval, category abstention, explicit security/impact rules and KB evidence |
 | desk/service.py | Idempotent ticket creation, versioned state changes, SLA calculation, audit and queue ordering |
 | desk/api.py | Validated FastAPI routes, session handling and security headers |
-| desk/auth.py, desk/manage.py | Account provisioning, hashed credentials, sessions and team authorization |
+| desk/auth.py, desk/manage.py, desk/administration.py | Account provisioning, hashed credentials, revocable sessions, team access and administration history |
 | desk/escalation.py | Durable, idempotent SLA breach detection and transactional inbox delivery |
 | static/ | Browser workspace for incident creation, queue, SLA clocks, actions and events |
 | desk/evaluate.py | Reproducible synthetic evaluation |
@@ -51,6 +51,23 @@ python -m uvicorn desk.api:app --host 127.0.0.1 --port 8000
 ```
 
 Open http://127.0.0.1:8000 and sign in with the password created during initialization. Create a fictional ticket, acknowledge it, start work, resolve with a note, and close it. Use the status filter and inspect deadlines and audit history. The UI supports English or Spanish incident text; controls remain in English. It starts without seeded tickets.
+
+## Administration and account recovery (alpha 4)
+
+After bootstrap, sign in as an administrator and open **Administration**. Create a team, create an account with an initial password, inspect team and account directories, reset a password, or disable/re-enable access. All mutations recheck the administrator role inside a write transaction. The directory omits password hashes and session tokens; administrative history records only action, target, actor, source and non-secret metadata.
+
+- Resetting a password or changing activation revokes every session for that account. Re-enabling does not restore old sessions. A concurrent sign-in cannot issue a session using a password that has just been reset.
+- Web administrators cannot disable themselves. Web and CLI refuse to disable the last active administrator or an account with assigned active incidents until those incidents are handed off.
+- Team and role are fixed at creation in this release to preserve authorization boundaries and ticket history. No self-service recovery, emailed passwords, identity-provider integration or mandatory first-login password rotation is implemented. Do not use real credentials or share them in logs.
+- The existing authenticated alpha.3 schema gains an additive administration history table at startup. Older unauthenticated databases remain unsupported. Back up before upgrading.
+- Offline recovery is available to an operator with direct access to the database (stop the local service first; credentials are entered at a prompt):
+
+```bash
+python -m desk.manage reset-password admin
+python -m desk.manage enable support-agent
+```
+
+The administrator can now manage accounts in the browser, but initial bootstrap remains an explicit CLI step.
 
 ## Accounts, teams and access boundaries (alpha 3)
 
@@ -150,8 +167,10 @@ python -m playwright install chromium
 python -m unittest discover -s e2e -v
 ```
 
+Alpha.4 passes 52 local tests, including nine new administration and recovery tests. Five browser workflows are configured; see the latest branch CI for hosted verification.
+
 [Alpha.3 GitHub Actions](https://github.com/Crowley0901/SmartDesk/actions/runs/52397466859) passed 43 API/service/NLP tests and four Chromium workflows, including authentication, team isolation, viewer permissions, incident lifecycle, escalation inbox and mobile Spanish triage. Tests cover authorization, concurrent detection/delivery, deadline boundaries, transactional recovery, durable inbox, pagination, schema checks and the original lifecycle and triage behavior. All captures use invented incidents.
 
 ## Scope and next milestones
 
-This is a local development alpha with authenticated roles and team boundaries. It does **not** send external notifications, support per-user read state, provide an immutable/tamper-evident event store or establish production readiness. Keep the server bound to loopback and use only invented incidents. SQLite data exists only in the configured local database; the queue is designed for small demo datasets, not high-volume workloads. Security classification is merely a suggestion, not incident-response advice. Next increments: account recovery, team administration interface, ticket pagination, background checks, policy versioning, external delivery retry adapters, business-hour calendars, and independent evaluation. No paid software or cloud account is required after dependency installation.
+This is a local development alpha with authenticated roles and team boundaries. It does **not** send external notifications, support per-user read state, provide an immutable/tamper-evident event store or establish production readiness. Keep the server bound to loopback and use only invented incidents. SQLite data exists only in the configured local database; the queue is designed for small demo datasets, not high-volume workloads. Security classification is merely a suggestion, not incident-response advice. Next increments: self-service recovery with verified identity, team/role lifecycle policies, ticket pagination, background checks, policy versioning, external delivery retry adapters, business-hour calendars, and independent evaluation. No paid software or cloud account is required after dependency installation.

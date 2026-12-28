@@ -1,11 +1,11 @@
-"""Explicit offline account administration. Never creates default credentials."""
+"""Offline bootstrap and account recovery. Never creates default credentials."""
 import argparse
 import getpass
 import os
 import sqlite3
 from pathlib import Path
-from .service import Desk
-from . import auth
+from .service import Desk,Problem
+from . import auth,administration as admin
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
@@ -14,35 +14,34 @@ def main():
     init=sub.add_parser("init");init.add_argument("--username",default="admin");init.add_argument("--team",default="support")
     team=sub.add_parser("team-add");team.add_argument("name")
     user=sub.add_parser("user-add");user.add_argument("username");user.add_argument("--role",choices=auth.ROLES,required=True);user.add_argument("--team",required=True)
-    disable=sub.add_parser("disable");disable.add_argument("username")
+    for action in ("disable","enable","reset-password"):
+        command=sub.add_parser(action);command.add_argument("username")
     args=parser.parse_args()
     desk=Desk(args.db)
     password=None
-    if args.command in {"init","user-add"}:
+    if args.command in {"init","user-add","reset-password"}:
         password=getpass.getpass("Password (12–128 characters): ")
         if password!=getpass.getpass("Repeat password: "):
             parser.error("Passwords differ.")
     try:
         with desk.connect() as db:
             db.execute("BEGIN IMMEDIATE")
+            exists=db.execute("SELECT 1 FROM accounts LIMIT 1").fetchone()
             if args.command=="init":
-                if db.execute("SELECT 1 FROM accounts LIMIT 1").fetchone():
-                    raise ValueError("Accounts already exist; initialization refused.")
-                auth.add_team(db,args.team);auth.add_account(db,args.username,password,"admin",args.team)
+                if exists:raise ValueError("Accounts already exist; initialization refused.")
+                admin.create_team(db,args.team,"local-operator","cli")
+                admin.create_account(db,args.username,password,"admin",args.team,"local-operator","cli")
+            elif not exists:
+                raise ValueError("Initialize the administrator first.")
             elif args.command=="team-add":
-                if not db.execute("SELECT 1 FROM accounts LIMIT 1").fetchone():raise ValueError("Initialize the administrator first.")
-                auth.add_team(db,args.name)
+                admin.create_team(db,args.name,"local-operator","cli")
             elif args.command=="user-add":
-                if not db.execute("SELECT 1 FROM accounts LIMIT 1").fetchone():raise ValueError("Initialize the administrator first.")
-                auth.add_account(db,args.username,password,args.role,args.team)
+                admin.create_account(db,args.username,password,args.role,args.team,"local-operator","cli")
+            elif args.command=="reset-password":
+                admin.reset_password(db,args.username,password,"local-operator","cli")
             else:
-                account=db.execute("SELECT role,active FROM accounts WHERE username=?",(args.username,)).fetchone()
-                if not account:raise ValueError("Account not found.")
-                if account["role"]=="admin" and account["active"] and db.execute("SELECT COUNT(*) FROM accounts WHERE role='admin' AND active=1").fetchone()[0]<=1:
-                    raise ValueError("Keep at least one active administrator.")
-                db.execute("UPDATE accounts SET active=0 WHERE username=?",(args.username,))
-                db.execute("DELETE FROM sessions WHERE username=?",(args.username,))
-    except (ValueError,sqlite3.IntegrityError) as exc:
+                admin.set_active(db,args.username,args.command=="enable","local-operator","cli")
+    except (ValueError,sqlite3.IntegrityError,Problem) as exc:
         parser.error(str(exc))
     print("Account administration completed.")
 

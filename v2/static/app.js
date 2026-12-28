@@ -1,7 +1,7 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const el = (tag,txt,cls) => {const n=document.createElement(tag);if(txt!==undefined)n.textContent=txt;if(cls)n.className=cls;return n;};
-let selected=null,selectionVersion=0,loading=false,pendingRef=null,session=null,authEpoch=0;
+let selected=null,selectionVersion=0,loading=false,pendingRef=null,session=null,authEpoch=0,adminBefore=null,adminEpoch=0,resetTarget=null;
 const categories=["Access","Network","Hardware","Software","Security","General"],priorities=["Normal","High","Critical"];
 function notify(message,error=false){$("notice").textContent=message;$("notice").className=error?"error":""}
 async function api(path,body){
@@ -13,9 +13,13 @@ async function api(path,body){
  return d;
 }
 function showLogin(){
- authEpoch++;selectionVersion++;escalationEpoch++;session=null;selected=null;pendingRef=null;
+ authEpoch++;selectionVersion++;escalationEpoch++;adminEpoch++;session=null;selected=null;pendingRef=null;
  $("workspace").hidden=true;$("login-box").hidden=false;$("logout").hidden=true;$("identity").textContent="Local workspace";
  if($("dialog").open)$("dialog").close();
+ if($("reset-dialog").open)$("reset-dialog").close();resetTarget=null;
+ $("admin-panel").hidden=true;$("admin-toggle").setAttribute("aria-expanded","false");$("admin-toggle").hidden=true;
+ for(const id of ["team-list","account-list","admin-history"])$(id).replaceChildren();
+ for(const id of ["team-form","account-form","reset-form"])$(id).reset();$("admin-status").textContent="";
  for(const id of ["metrics","queue","escalation-list"])$(id).replaceChildren();
  $("detail").replaceChildren(el("h2","Incident details"),el("p","Select an incident or create one."));
  $("create-form").reset();
@@ -23,11 +27,47 @@ function showLogin(){
 async function enter(user){
  session=user;authEpoch++;$("login-box").hidden=true;$("workspace").hidden=false;$("logout").hidden=false;
  $("identity").textContent=user.username+" · "+user.role+" · "+user.team;
- $("new-ticket").hidden=user.role==="viewer";$("scan-escalations").hidden=user.role!=="admin";
+ $("new-ticket").hidden=user.role==="viewer";$("scan-escalations").hidden=user.role!=="admin";$("admin-toggle").hidden=user.role!=="admin";
  const teams=await api("/api/teams");
  $("new-team").replaceChildren(...teams.map(t=>new Option(t,t)));$("new-team").value=user.team;
  await refresh();
 }
+function adminStatus(message,error=false){$("admin-status").textContent=message;$("admin-status").classList.toggle("error",error)}
+function directoryRow(title,subtitle){const row=el("div",undefined,"directory-row"),text=el("div");text.append(el("strong",title),el("small",subtitle));row.append(text);return row}
+async function loadAdmin(append=false){
+ if(session?.role!=="admin")return;
+ const epoch=++adminEpoch;
+ const result=await api("/api/admin"+(append&&adminBefore?"?before="+adminBefore:""));
+ if(epoch!==adminEpoch||session?.role!=="admin")return;
+ if(!append){
+  $("team-list").replaceChildren(...result.teams.map(t=>directoryRow(t.name,t.active_accounts+" active accounts · "+t.active_incidents+" active incidents")));
+  for(const id of ["account-team","new-team"]){const select=$(id),value=select.value;select.replaceChildren(...result.teams.map(t=>new Option(t.name,t.name)));if(result.teams.some(t=>t.name===value))select.value=value;else if(id==="new-team")select.value=session.team;}
+  $("account-list").replaceChildren(...result.accounts.map(a=>{
+    const row=directoryRow(a.username,a.role+" · "+a.team),controls=el("div",undefined,"directory-actions");
+    controls.append(tag(a.active?"active":"disabled"));
+    const reset=el("button","Reset password","secondary");reset.setAttribute("aria-label","Reset password for "+a.username);
+    reset.addEventListener("click",()=>{resetTarget=a.username;$("reset-target").textContent="Account: "+a.username;$("reset-status").textContent="";$("reset-form").reset();$("reset-dialog").showModal()});controls.append(reset);
+    if(a.username!==session.username){const toggle=el("button",a.active?"Disable":"Enable","secondary");toggle.setAttribute("aria-label",(a.active?"Disable ":"Enable ")+a.username);toggle.addEventListener("click",async()=>{
+       if(a.active&&!window.confirm("Disable "+a.username+" and revoke all sessions?"))return;
+       toggle.disabled=true;try{await api("/api/admin/accounts/"+encodeURIComponent(a.username)+"/state",{active:!a.active});adminStatus("Account access updated.");await loadAdmin()}catch(e){adminStatus(e.message,true)}finally{toggle.disabled=false}
+    });controls.append(toggle);}
+    row.append(controls);return row;
+  }));
+  $("admin-history").replaceChildren();
+ }
+ if(!result.events.length&&!append)$("admin-history").append(el("p","No administrative actions recorded yet."));
+ for(const e of result.events)$("admin-history").append(directoryRow(e.action.replaceAll("_"," ")+" · "+e.target,e.actor+" · "+e.source+" · "+fmt(e.occurred_at)+" · "+e.detail));
+ adminBefore=result.next_before;$("admin-more").hidden=!adminBefore;
+}
+$("admin-toggle").addEventListener("click",async()=>{const panel=$("admin-panel");panel.hidden=!panel.hidden;$("admin-toggle").setAttribute("aria-expanded",String(!panel.hidden));if(!panel.hidden)try{await loadAdmin()}catch(e){adminStatus(e.message,true)}});
+$("admin-refresh").addEventListener("click",()=>loadAdmin().catch(e=>adminStatus(e.message,true)));
+$("admin-more").addEventListener("click",()=>loadAdmin(true).catch(e=>adminStatus(e.message,true)));
+for(const [id,path,success] of [["team-form","teams","Team created."],["account-form","accounts","Account created."]]){
+ $(id).addEventListener("submit",async e=>{e.preventDefault();const form=e.currentTarget,button=form.querySelector("button");button.disabled=true;const body=Object.fromEntries(new FormData(form));try{await api("/api/admin/"+path,body);form.reset();adminStatus(success);await loadAdmin()}catch(err){adminStatus(err.message,true)}finally{if(form.elements.password)form.elements.password.value="";button.disabled=false}})
+}
+$("reset-cancel").addEventListener("click",()=>$("reset-dialog").close());
+$("reset-dialog").addEventListener("close",()=>{$("reset-form").reset();resetTarget=null;$("reset-status").textContent=""});
+$("reset-form").addEventListener("submit",async e=>{e.preventDefault();const form=e.currentTarget,target=resetTarget,btn=form.querySelector("button[type=submit]");if(!target)return;btn.disabled=true;try{await api("/api/admin/accounts/"+encodeURIComponent(target)+"/password",{password:form.elements.password.value});$("reset-dialog").close();if(target===session?.username){showLogin();$("login-status").textContent="Password changed. Sign in again."}else{adminStatus("Password reset; all account sessions revoked.");await loadAdmin()}}catch(err){$("reset-status").textContent=err.message}finally{form.reset();btn.disabled=false}});
 $("login-form").addEventListener("submit",async e=>{
  e.preventDefault();const form=e.currentTarget,btn=form.querySelector("button");btn.disabled=true;$("login-status").textContent="";
  try{const user=await api("/api/auth/login",Object.fromEntries(new FormData(form)));form.reset();await enter(user);}

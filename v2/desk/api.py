@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel,ConfigDict,Field,StringConstraints,model_validator
 from typing import Annotated
 from .service import Desk,Problem
-from . import auth
+from . import auth,administration
 from .triage import suggest
 ROOT=Path(__file__).resolve().parents[1]
 Text=Annotated[str,StringConstraints(strip_whitespace=True,min_length=4,max_length=120)]
@@ -22,6 +22,22 @@ class Login(BaseModel):
     model_config=ConfigDict(extra="forbid")
     username:Key
     password:Annotated[str,StringConstraints(min_length=1,max_length=128)]
+Password=Annotated[str,StringConstraints(min_length=12,max_length=128)]
+class TeamCreate(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    name:Key
+class AccountCreate(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    username:Key
+    password:Password
+    role:Literal["admin","agent","viewer"]
+    team:Key
+class AccountState(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    active:bool=Field(strict=True)
+class PasswordReset(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    password:Password
 Category=Literal["Access","Network","Hardware","Software","Security","General"]
 Priority=Literal["Critical","High","Normal"]
 Status=Literal["Open","Acknowledged","In progress","Resolved","Closed"]
@@ -54,7 +70,7 @@ def create_app(path=None,clock=None,*,testing=False):
         args=[path or os.getenv("SMARTDESK_V2_DB",str(ROOT/"smartdesk-auth.sqlite3"))]
         app.state.desk=Desk(*args,**({"clock":clock} if clock else {}))
         yield
-    app=FastAPI(title="SmartDesk v2 | Service Operations",version="2.0.0a3",lifespan=lifespan)
+    app=FastAPI(title="SmartDesk v2 | Service Operations",version="2.0.0a4",lifespan=lifespan)
     app.mount("/static",StaticFiles(directory=ROOT/"static"),name="static")
     @app.exception_handler(Problem)
     async def error(request:Request,exc:Problem):return JSONResponse({"detail":str(exc)},status_code=exc.code)
@@ -103,8 +119,8 @@ def create_app(path=None,clock=None,*,testing=False):
         if not valid or not user or not user["active"]:raise Problem(401,"Invalid username or password.")
         with app.state.desk.connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            current=db.execute("SELECT username,role,team,active FROM accounts WHERE username=?",(user["username"],)).fetchone()
-            if not current or not current["active"]:raise Problem(401,"Invalid username or password.")
+            current=db.execute("SELECT username,role,team,active,password_hash FROM accounts WHERE username=?",(user["username"],)).fetchone()
+            if not current or not current["active"] or current["password_hash"]!=user["password_hash"]:raise Problem(401,"Invalid username or password.")
             old=request.cookies.get(auth.COOKIE)
             if old:db.execute("DELETE FROM sessions WHERE token_hash=?",(auth.digest(old),))
             token=auth.issue(db,user["username"])
@@ -137,6 +153,41 @@ def create_app(path=None,clock=None,*,testing=False):
             user=auth.require(db,token)
             auth.scope(user,team)
             return [r["username"] for r in db.execute("SELECT username FROM accounts WHERE active=1 AND role IN ('agent','admin') AND (team=? OR role='admin') ORDER BY username",(team,))]
+
+    @app.get("/api/admin")
+    def admin_overview(before:int|None=Query(None,ge=1,le=2**63-1),token=Depends(session)):
+        with app.state.desk.connect() as db:
+            db.execute("BEGIN")
+            auth.require(db,token,("admin",))
+            return administration.overview(db,before)
+
+    @app.post("/api/admin/teams",status_code=201)
+    def admin_team(payload:TeamCreate,token=Depends(session)):
+        with app.state.desk.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            user=auth.require(db,token,("admin",))
+            return administration.create_team(db,payload.name,user["username"],"web")
+
+    @app.post("/api/admin/accounts",status_code=201)
+    def admin_account(payload:AccountCreate,token=Depends(session)):
+        with app.state.desk.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            user=auth.require(db,token,("admin",))
+            return administration.create_account(db,payload.username,payload.password,payload.role,payload.team,user["username"],"web")
+
+    @app.post("/api/admin/accounts/{username}/state")
+    def admin_state(username:Key,payload:AccountState,token=Depends(session)):
+        with app.state.desk.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            user=auth.require(db,token,("admin",))
+            return administration.set_active(db,username,payload.active,user["username"],"web")
+
+    @app.post("/api/admin/accounts/{username}/password")
+    def admin_password(username:Key,payload:PasswordReset,token=Depends(session)):
+        with app.state.desk.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            user=auth.require(db,token,("admin",))
+            return administration.reset_password(db,username,payload.password,user["username"],"web")
 
     @app.get("/",include_in_schema=False)
     def home():return FileResponse(ROOT/"static/index.html")

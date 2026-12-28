@@ -66,6 +66,8 @@ class Desk:
             CREATE INDEX IF NOT EXISTS tickets_team_id ON tickets(team,id DESC);
             """)
             db.executescript(escalation.SCHEMA)
+            from . import administration
+            db.executescript(administration.SCHEMA)
     @contextmanager
     def connect(self):
         db=sqlite3.connect(self.path,timeout=10)
