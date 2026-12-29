@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id);
 const el = (tag,txt,cls) => {const n=document.createElement(tag);if(txt!==undefined)n.textContent=txt;if(cls)n.className=cls;return n;};
 let selected=null,selectionVersion=0,loading=false,pendingRef=null,session=null,authEpoch=0,adminBefore=null,adminEpoch=0,resetTarget=null;
 let membershipTarget=null,policyTarget=null;
-let queueEpoch=0,queueOffset=0,queueFilters={};const queueLimit=20;
+let queueEpoch=0,queueOffset=0,queueFilters={},exportBusy=false,queueReady=false;const queueLimit=20;
 const categories=["Access","Network","Hardware","Software","Security","General"],priorities=["Normal","High","Critical"];
 function notify(message,error=false){$("notice").textContent=message;$("notice").className=error?"error":""}
 async function api(path,body){
@@ -15,7 +15,7 @@ async function api(path,body){
  return d;
 }
 function showLogin(){
- authEpoch++;selectionVersion++;escalationEpoch++;adminEpoch++;queueEpoch++;queueOffset=0;queueFilters={};$("queue-filter").reset();$("queue-count").textContent="";$("queue-prev").disabled=true;$("queue-next").disabled=true;session=null;selected=null;pendingRef=null;
+ authEpoch++;selectionVersion++;escalationEpoch++;adminEpoch++;queueEpoch++;queueOffset=0;queueFilters={};exportBusy=false;queueReady=false;$("export-queue").disabled=true;$("queue-filter").reset();$("queue-count").textContent="";$("queue-prev").disabled=true;$("queue-next").disabled=true;session=null;selected=null;pendingRef=null;
  $("workspace").hidden=true;$("login-box").hidden=false;$("logout").hidden=true;$("identity").textContent="Local workspace";
  if($("dialog").open)$("dialog").close();
  if($("reset-dialog").open)$("reset-dialog").close();resetTarget=null;
@@ -139,6 +139,7 @@ $("scan-escalations").addEventListener("click",async()=>{const btn=$("scan-escal
 $("more-escalations").addEventListener("click",async()=>{const btn=$("more-escalations");btn.disabled=true;try{await loadEscalations(true)}catch(e){notify(e.message,true)}finally{btn.disabled=false}});
 async function refresh(){
  const epoch=++queueEpoch;
+ queueReady=false;$("export-queue").disabled=true;
  $("queue-prev").disabled=true;$("queue-next").disabled=true;
  const query=new URLSearchParams({...queueFilters,limit:String(queueLimit),offset:String(queueOffset)});
  const [page,m]=await Promise.all([api("/api/queue?"+query),api("/api/metrics/summary"),loadEscalations()]);
@@ -146,6 +147,7 @@ async function refresh(){
  if(queueOffset>0&&!page.items.length){queueOffset=Math.max(0,Math.floor((page.total-1)/queueLimit)*queueLimit);return refresh();}
  renderQueue(page.items);renderMetrics(m);
  $("queue-count").textContent=page.total?String(page.offset+1)+"–"+String(page.offset+page.items.length)+" of "+page.total+" incidents":"0 incidents";
+ queueReady=true;$("export-queue").disabled=exportBusy;
  $("queue-prev").disabled=!page.has_previous;$("queue-next").disabled=!page.has_next;
 }
 function submitQueueFilters(){
@@ -155,6 +157,21 @@ function submitQueueFilters(){
  }
  queueOffset=0;refresh().catch(e=>notify(e.message,true));
 }
+$("export-queue").addEventListener("click",async()=>{
+ if(!session||exportBusy||!queueReady)return;
+ const epoch=authEpoch,query=new URLSearchParams(queueFilters);
+ exportBusy=true;$("export-queue").disabled=true;
+ try{
+  const response=await fetch("/api/queue/export.csv?"+query);
+  if(epoch!==authEpoch)return;
+  if(!response.ok){const d=await response.json();if(response.status===401)showLogin();throw Error(typeof d.detail==="string"?d.detail:"Export failed.");}
+  const blob=await response.blob();if(epoch!==authEpoch)return;
+  const url=URL.createObjectURL(blob),link=el("a");
+  link.href=url;link.download="smartdesk-sla-report.csv";document.body.append(link);link.click();link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);notify("CSV report downloaded for applied filters.");
+ }catch(e){if(epoch===authEpoch)notify(e.message,true);}
+ finally{if(epoch===authEpoch){exportBusy=false;$("export-queue").disabled=!queueReady;}}
+});
 $("queue-filter").addEventListener("submit",e=>{e.preventDefault();submitQueueFilters()});
 $("clear-filters").addEventListener("click",()=>{$("queue-filter").reset();submitQueueFilters()});
 $("queue-prev").addEventListener("click",()=>{queueOffset=Math.max(0,queueOffset-queueLimit);refresh().catch(e=>notify(e.message,true))});

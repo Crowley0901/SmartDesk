@@ -2,6 +2,8 @@
 from contextlib import contextmanager
 from datetime import datetime,timedelta,timezone
 from pathlib import Path
+import csv
+import io
 import hashlib
 import json
 import sqlite3
@@ -11,6 +13,7 @@ from . import escalation, auth, policies
 POLICY=policies.DEFAULT
 CATEGORIES=("Access","Network","Hardware","Software","Security","General")
 STATUSES=("Open","Acknowledged","In progress","Resolved","Closed")
+EXPORT_LIMIT=5000
 
 class Problem(Exception):
     def __init__(self,code,message):
@@ -212,6 +215,29 @@ class Desk:
             breached=any(v["state"]=="breached" and not v["completed_at"] for v in r["sla"].values())
             return (not active,not breached,POLICY[r["priority"]][0],r["resolution_due"],r["id"])
         return sorted(out,key=rank)
+    def queue_scope(self, db, token, status, priority, team, search):
+        """Shared filter and authorization logic for the queue and CSV snapshot."""
+        user = auth.require(db, token)
+        if team:
+            auth.scope(user, team)
+        clauses, params = [], []
+        for key, value in (("team", team if user["role"] == "admin" else user["team"]),
+                           ("status", status), ("priority", priority)):
+            if value:
+                clauses.append(key+"=?")
+                params.append(value)
+        if search and search.strip():
+            query = search.strip()
+            # Unicode case folding handles Spanish text; instr treats % and _ literally.
+            db.create_function("fold_text", 1, lambda value: value.casefold(), deterministic=True)
+            match = re.fullmatch(r"(?:inc-)?([0-9]{1,19})", query, flags=re.ASCII|re.IGNORECASE)
+            ident = int(match.group(1)) if match else 0
+            ident = ident if 1 <= ident <= 2**63-1 else 0
+            clauses.append("(instr(fold_text(title),?)>0 OR instr(fold_text(description),?)>0 OR id=?)")
+            params.extend((query.casefold(), query.casefold(), ident))
+        where = " WHERE "+" AND ".join(clauses) if clauses else ""
+        return where, params
+
     def queue_page(self, token, *, status=None, priority=None, team=None, search=None, limit=20, offset=0):
         """Stable ranked page within one authorized SQLite read snapshot."""
         if not 1 <= limit <= 100 or not 0 <= offset <= 1000000:
@@ -219,25 +245,7 @@ class Desk:
         now = self.clock()
         with self.connect() as db:
             db.execute("BEGIN")
-            user = auth.require(db, token)
-            if team:
-                auth.scope(user, team)
-            clauses, params = [], []
-            for key, value in (("team", team if user["role"] == "admin" else user["team"]),
-                               ("status", status), ("priority", priority)):
-                if value:
-                    clauses.append(key+"=?")
-                    params.append(value)
-            if search and search.strip():
-                query = search.strip()
-                # Unicode case folding handles Spanish text; instr treats % and _ literally.
-                db.create_function("fold_text", 1, lambda value: value.casefold(), deterministic=True)
-                match = re.fullmatch(r"(?:inc-)?([0-9]{1,19})", query, flags=re.ASCII|re.IGNORECASE)
-                ident = int(match.group(1)) if match else 0
-                ident = ident if 1 <= ident <= 2**63-1 else 0
-                clauses.append("(instr(fold_text(title),?)>0 OR instr(fold_text(description),?)>0 OR id=?)")
-                params.extend((query.casefold(), query.casefold(), ident))
-            where = " WHERE "+" AND ".join(clauses) if clauses else ""
+            where, params = self.queue_scope(db, token, status, priority, team, search)
             total = db.execute("SELECT COUNT(*) FROM tickets"+where, params).fetchone()[0]
             rows = db.execute("SELECT * FROM tickets"+where+"""
                 ORDER BY (status IN ('Resolved','Closed')),
@@ -249,6 +257,30 @@ class Desk:
             items = [self.public(row, now) for row in rows]
         return {"items":items,"total":total,"limit":limit,"offset":offset,
                 "has_next":offset+len(items)<total,"has_previous":offset>0}
+
+    def queue_export(self, token, *, status=None, priority=None, team=None, search=None):
+        """Bounded incident/SLA metadata from one authorized read snapshot."""
+        with self.connect() as db:
+            db.execute("BEGIN")
+            where, params = self.queue_scope(db, token, status, priority, team, search)
+            now=self.clock()
+            total=db.execute("SELECT COUNT(*) FROM tickets"+where,params).fetchone()[0]
+            if total>EXPORT_LIMIT:raise Problem(413,f"Export exceeds {EXPORT_LIMIT:,} incidents. Narrow the filters and retry.")
+            fields=("id","team","category","priority","sla_priority","status","sla_policy_revision","version",
+                    "created_at","updated_at","response_due","acknowledged_at","resolution_due","resolved_at","closed_at")
+            rows=db.execute("SELECT "+",".join(fields)+" FROM tickets"+where+" ORDER BY id",params).fetchall()
+            out=io.StringIO(newline="")
+            writer=csv.writer(out,lineterminator="\r\n")
+            writer.writerow((*fields,"response_state","response_overdue_seconds","resolution_state","resolution_overdue_seconds","snapshot_utc"))
+            def safe(value):
+                if isinstance(value,str) and (value.lstrip().startswith(("=","+","-","@")) or value.startswith(("\t","\r","\n"))):
+                    return "'"+value
+                return value
+            for row in rows:
+                state=sla(row,now)
+                writer.writerow([safe(row[k]) for k in fields]+[state["response"]["state"],state["response"]["overdue_seconds"],
+                    state["resolution"]["state"],state["resolution"]["overdue_seconds"],stamp(now)])
+            return out.getvalue()
 
     def metrics(self,token):
         rows=self.queue(token)

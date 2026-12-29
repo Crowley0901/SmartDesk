@@ -89,7 +89,7 @@ def create_app(path=None,clock=None,*,testing=False):
         args=[path or os.getenv("SMARTDESK_V2_DB",str(ROOT/"smartdesk-auth.sqlite3"))]
         app.state.desk=Desk(*args,**({"clock":clock} if clock else {}))
         yield
-    app=FastAPI(title="SmartDesk v2 | Service Operations",version="2.0.0a7",lifespan=lifespan)
+    app=FastAPI(title="SmartDesk v2 | Service Operations",version="2.0.0a8",lifespan=lifespan)
     app.mount("/static",StaticFiles(directory=ROOT/"static"),name="static")
     @app.exception_handler(Problem)
     async def error(request:Request,exc:Problem):return JSONResponse({"detail":str(exc)},status_code=exc.code)
@@ -250,6 +250,12 @@ def create_app(path=None,clock=None,*,testing=False):
                    token=Depends(session)):
         return app.state.desk.queue_page(token,status=status,priority=priority,team=team,
                                         search=search,limit=limit,offset=offset)
+    @app.get("/api/queue/export.csv")
+    def export_queue(status:Status|None=None,priority:Priority|None=None,team:Key|None=None,
+                     search:str|None=Query(None,max_length=120),token=Depends(session)):
+        data=app.state.desk.queue_export(token,status=status,priority=priority,team=team,search=search)
+        return Response(content=data,media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition":'attachment; filename="smartdesk-sla-report.csv"'})
     @app.get("/api/metrics/summary")
     def metrics_summary(token=Depends(session)):
         return app.state.desk.metrics_summary(token)

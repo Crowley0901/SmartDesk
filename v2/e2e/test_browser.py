@@ -176,7 +176,30 @@ class Browser(unittest.TestCase):
         self.assertFalse(self.errors)
 
 
-    def test_zz_membership_and_team_sla(self):
+    def test_zz_export_all_filtered_rows(self):
+        import csv
+        p=self.page;p.goto(self.url);self.signin()
+        for i in range(21):
+            response=p.request.post(self.url+"/api/tickets",headers={"X-SmartDesk-Request":"1"},
+                data={"client_ref":f"browser-export-{i:03d}","title":f"CSV validation {i:03d}",
+                      "description":"Private fictional export test description.","team":"support"})
+            self.assertEqual(response.status,201)
+        p.get_by_label("Search incidents").fill("CSV validation")
+        p.get_by_role("button",name="Apply filters").click()
+        expect(p.locator("#queue-count")).to_have_text("1–20 of 21 incidents")
+        with p.expect_download() as download:
+            p.get_by_role("button",name="Export CSV",exact=True).click()
+        result=download.value
+        self.assertEqual(result.suggested_filename,"smartdesk-sla-report.csv")
+        with open(result.path(),newline="",encoding="utf-8") as f:rows=list(csv.DictReader(f))
+        self.assertEqual(len(rows),21)
+        self.assertTrue(all(row["team"]=="support" for row in rows))
+        self.assertNotIn("description",rows[0])
+        expect(p.locator("#notice")).to_contain_text("CSV report downloaded")
+        self.capture("sla-export.png")
+        self.assertFalse(self.errors)
+
+    def test_zzz_membership_and_team_sla(self):
         p=self.page;p.goto(self.url);self.signin()
         p.get_by_role("button",name="Administration",exact=True).click()
         p.get_by_role("button",name="Edit membership for network-agent").click()

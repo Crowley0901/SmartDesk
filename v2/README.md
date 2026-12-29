@@ -1,6 +1,6 @@
 # SmartDesk v2 | Service Operations
 
-**Alpha 7 · Team membership and versioned service-level policies.** A service desk for fictional internal support incidents with explainable English/Spanish triage, auditable human decisions, and service-level clocks. The original public SmartDesk v1 remains unchanged.
+**Alpha 8 · Scoped incident and SLA export, team membership and versioned service-level policies.** A service desk for fictional internal support incidents with explainable English/Spanish triage, auditable human decisions, and service-level clocks. The original public SmartDesk v1 remains unchanged.
 
 ## Verified browser screenshots (alpha 3)
 
@@ -15,6 +15,12 @@ Support teams must acknowledge requests, route them, manage handoffs and resolve
 ## Searchable incident queue (alpha 6)
 
 Filter by status, priority, team (administrator only) and literal Unicode text in title or description. Exact numeric or INC-style identifiers are also accepted. Each request checks team scope before counting or selecting records. The page uses the existing SLA ranking and a deterministic ID tie-breaker, with consistent count and records in one SQLite read transaction. The interface fetches 20 incidents at a time; metrics represent the entire authorized scope, not the filtered page. Results can shift between pages when incidents change. The legacy list and metrics endpoints remain compatible.
+
+## Incident and SLA CSV export (alpha 8)
+
+Select filters in the incident queue, apply them, and click **Export CSV**. The export includes every matching incident (not only the visible page), up to 5,000 records. Larger exports fail explicitly; narrow the filters. A single authorized SQLite read transaction captures the same search, status, priority and team filters as the queue, with one UTC clock for the SLA calculations. Exports are ordered by incident ID for reproducibility. Admins can export all teams; agents and viewers see only their team. Session revocation applies to export requests as well.
+
+Only operational metadata is exported: incident ID, team, classification, priority, lifecycle status, timestamps, policy revision, version, response and resolution state and overdue seconds. No titles, descriptions, notes, account names or authentication data are exported. This data is still private operational metadata; keep files local and use fictional incidents in portfolio demonstrations. The report evaluates the current SLA state at export time, not historical compliance percentages.
 
 ## Team membership and versioned SLA policies (alpha 7)
 
@@ -169,6 +175,7 @@ The [16 labeled synthetic smoke cases](examples/evaluation.json) and [recorded e
 | GET /api/metrics/summary | Scoped aggregate metrics without returning incident records |
 | GET /api/tickets/{id} | Incident, deadlines, suggestion and events |
 | POST /api/tickets/{id}/actions | Version-checked lifecycle or review action |
+| GET /api/queue/export.csv?search=VPN&priority=High | Authorized CSV snapshot of all matching incident/SLA metadata (max. 5,000) |
 | GET /api/metrics | Queue counts and active overdue escalations |
 | GET /api/escalations?limit=20&before=ID | Persistent escalation inbox; exclusive ID cursor |
 | POST /api/escalations/scan | Detect overdue and late-completed clocks |
