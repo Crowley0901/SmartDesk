@@ -191,6 +191,8 @@ python -m playwright install chromium
 python -m unittest discover -s e2e -v
 ```
 
+[Alpha.8 GitHub Actions](https://github.com/Crowley0901/SmartDesk/actions/runs/52424355943) passed **70 API/service/NLP tests and eight Chromium workflows (78 distinct checks)**. The new checks cover export authorization, cross-team denial, filtered exports beyond a single page, current SLA state, private-field exclusion, export limits, revoked sessions and an actual browser CSV download.
+
 [Alpha.7 GitHub Actions](https://github.com/Crowley0901/SmartDesk/actions/runs/52417058340) verified **64 API/service/NLP tests and seven Chromium workflows (71 distinct checks)**, including session revocation, handoff guards, historical SLA preservation, policy validation, additive migration, and browser administration. The run contains a fictional team-policy browser capture in its artifacts.
 
 [Alpha.6 GitHub Actions](https://github.com/Crowley0901/SmartDesk/actions/runs/52411910021) verified 56 API/service/NLP tests and six Chromium workflows (62 distinct checks). Coverage includes scoped counts, Unicode literal search, combined filters, deterministic SLA ranking, pagination and safe aggregate metrics.
