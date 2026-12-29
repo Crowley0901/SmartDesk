@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel,ConfigDict,Field,StringConstraints,model_validator
 from typing import Annotated
 from .service import Desk,Problem
-from . import auth,administration
+from . import auth,administration,policies
 from .triage import suggest
 ROOT=Path(__file__).resolve().parents[1]
 Text=Annotated[str,StringConstraints(strip_whitespace=True,min_length=4,max_length=120)]
@@ -35,6 +35,25 @@ class AccountCreate(BaseModel):
 class AccountState(BaseModel):
     model_config=ConfigDict(extra="forbid")
     active:bool=Field(strict=True)
+Role=Literal["admin","agent","viewer"]
+class Membership(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    role:Role
+    team:Key
+    expected_role:Role
+    expected_team:Key
+    expected_active:bool=Field(strict=True)
+class Deadline(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    response_minutes:int=Field(strict=True,ge=1,le=43200)
+    resolution_minutes:int=Field(strict=True,ge=1,le=43200)
+class PolicyUpdate(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    expected_revision:int=Field(strict=True,ge=0,le=2**63-2)
+    reason:Annotated[str,StringConstraints(strip_whitespace=True,min_length=4,max_length=300)]
+    critical:Deadline
+    high:Deadline
+    normal:Deadline
 class PasswordReset(BaseModel):
     model_config=ConfigDict(extra="forbid")
     password:Password
@@ -70,7 +89,7 @@ def create_app(path=None,clock=None,*,testing=False):
         args=[path or os.getenv("SMARTDESK_V2_DB",str(ROOT/"smartdesk-auth.sqlite3"))]
         app.state.desk=Desk(*args,**({"clock":clock} if clock else {}))
         yield
-    app=FastAPI(title="SmartDesk v2 | Service Operations",version="2.0.0a6",lifespan=lifespan)
+    app=FastAPI(title="SmartDesk v2 | Service Operations",version="2.0.0a7",lifespan=lifespan)
     app.mount("/static",StaticFiles(directory=ROOT/"static"),name="static")
     @app.exception_handler(Problem)
     async def error(request:Request,exc:Problem):return JSONResponse({"detail":str(exc)},status_code=exc.code)
@@ -181,6 +200,28 @@ def create_app(path=None,clock=None,*,testing=False):
             db.execute("BEGIN IMMEDIATE")
             user=auth.require(db,token,("admin",))
             return administration.set_active(db,username,payload.active,user["username"],"web")
+
+    @app.post("/api/admin/accounts/{username}/membership")
+    def admin_membership(username:Key,payload:Membership,token=Depends(session)):
+        with app.state.desk.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            user=auth.require(db,token,("admin",))
+            return administration.membership(db,username,**payload.model_dump(),actor=user["username"])
+
+    @app.get("/api/admin/teams/{team}/sla")
+    def admin_sla(team:Key,token=Depends(session)):
+        with app.state.desk.connect() as db:
+            db.execute("BEGIN")
+            auth.require(db,token,("admin",))
+            return policies.display(*policies.get(db,team))
+
+    @app.post("/api/admin/teams/{team}/sla")
+    def admin_update_sla(team:Key,payload:PolicyUpdate,token=Depends(session)):
+        with app.state.desk.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            user=auth.require(db,token,("admin",))
+            durations={k:(getattr(payload,k.lower()).response_minutes,getattr(payload,k.lower()).resolution_minutes) for k in policies.DEFAULT}
+            return policies.update(db,team,payload.expected_revision,durations,user["username"],payload.reason)
 
     @app.post("/api/admin/accounts/{username}/password")
     def admin_password(username:Key,payload:PasswordReset,token=Depends(session)):

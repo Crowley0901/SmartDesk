@@ -175,4 +175,27 @@ class Browser(unittest.TestCase):
         self.capture("queue-search.png")
         self.assertFalse(self.errors)
 
+
+    def test_zz_membership_and_team_sla(self):
+        p=self.page;p.goto(self.url);self.signin()
+        p.get_by_role("button",name="Administration",exact=True).click()
+        p.get_by_role("button",name="Edit membership for network-agent").click()
+        p.get_by_label("New role").select_option("viewer")
+        p.get_by_label("New team").select_option("support")
+        p.get_by_role("button",name="Save membership").click()
+        expect(p.locator("#account-list .directory-row").filter(has_text="network-agent")).to_contain_text("viewer · support")
+        p.get_by_role("button",name="SLA policy for support").click()
+        expect(p.locator("#policy-target")).to_contain_text("Revision 0")
+        p.get_by_label("Critical response (min)").fill("5")
+        p.locator("#policy-form").get_by_label("Reason").fill("Fictional SLA change")
+        p.get_by_role("button",name="Save policy").click()
+        expect(p.locator("#admin-status")).to_have_text("SLA policy saved.")
+        p.get_by_role("button",name="SLA policy for support").click()
+        expect(p.locator("#policy-target")).to_contain_text("Revision 1")
+        expect(p.get_by_label("Critical response (min)")).to_have_value("5")
+        self.capture("team-sla-policy.png")
+        p.get_by_role("button",name="Cancel",exact=True).click()
+        expect(p.locator("#admin-history")).to_contain_text("sla policy updated")
+        self.assertFalse(self.errors)
+
 if __name__=="__main__":unittest.main()

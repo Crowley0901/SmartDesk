@@ -85,3 +85,26 @@ def overview(db, before=None):
     events=[dict(r) for r in db.execute(f"SELECT * FROM administration_events {where} ORDER BY id DESC LIMIT 51",args)]
     next_before=events[49]["id"] if len(events)>50 else None
     return {"teams":teams,"accounts":accounts,"events":events[:50],"next_before":next_before}
+
+
+def membership(db, username, role, team, expected_role, expected_team, expected_active, actor):
+    """Reject stale access changes and prevent orphaned active incidents."""
+    current = account(db, username)
+    if (current["role"],current["team"],bool(current["active"])) != (expected_role,expected_team,expected_active):
+        raise Problem(409,"Account membership changed; reload before saving.")
+    if (role,team) == (current["role"],current["team"]):
+        return current
+    if username == actor:
+        raise Problem(409,"You cannot change your own membership.")
+    if role not in auth.ROLES or not db.execute("SELECT 1 FROM teams WHERE name=?",(team,)).fetchone():
+        raise Problem(422,"Select an existing team and valid role.")
+    if current["active"] and current["role"]=="admin" and role!="admin":
+        if db.execute("SELECT COUNT(*) FROM accounts WHERE role='admin' AND active=1").fetchone()[0]<=1:
+            raise Problem(409,"Keep at least one active administrator.")
+    if role != "admin" and db.execute("""SELECT 1 FROM tickets WHERE assignee=?
+        AND status IN ('Acknowledged','In progress') AND (?='viewer' OR team<>?) LIMIT 1""",(username,role,team)).fetchone():
+        raise Problem(409,"Reassign active incidents before changing this membership.")
+    db.execute("UPDATE accounts SET role=?,team=? WHERE username=?",(role,team,username))
+    db.execute("DELETE FROM sessions WHERE username=?",(username,))
+    event(db,actor,"web","membership_changed",username,f'{current["role"]} · {current["team"]} → {role} · {team}; sessions revoked')
+    return account(db,username)

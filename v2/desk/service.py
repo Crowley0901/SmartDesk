@@ -6,9 +6,9 @@ import hashlib
 import json
 import sqlite3
 import re
-from . import escalation, auth
+from . import escalation, auth, policies
 
-POLICY={"Critical":(15,240),"High":(60,480),"Normal":(240,1440)}
+POLICY=policies.DEFAULT
 CATEGORIES=("Access","Network","Hardware","Software","Security","General")
 STATUSES=("Open","Acknowledged","In progress","Resolved","Closed")
 
@@ -69,6 +69,10 @@ class Desk:
             db.executescript(escalation.SCHEMA)
             from . import administration
             db.executescript(administration.SCHEMA)
+            db.executescript(policies.SCHEMA)
+            db.execute("BEGIN IMMEDIATE")
+            if "sla_policy_revision" not in {r["name"] for r in db.execute("PRAGMA table_info(tickets)")}:
+                db.execute("ALTER TABLE tickets ADD COLUMN sla_policy_revision INTEGER NOT NULL DEFAULT 0")
     @contextmanager
     def connect(self):
         db=sqlite3.connect(self.path,timeout=10)
@@ -89,7 +93,7 @@ class Desk:
         d["sla"]=sla(d,now)
         return d
     def snapshot(self,row):
-        return {key:row[key] for key in ("status","category","priority","assignee","acknowledged_at","resolved_at","closed_at","version")}
+        return {key:row[key] for key in ("status","category","priority","assignee","acknowledged_at","resolved_at","closed_at","version","sla_policy_revision","response_due","resolution_due")}
     def event(self,db,row,action,actor,note,before=None):
         db.execute("INSERT INTO events(ticket_id,action,actor,note,before_state,after_state,occurred_at,version) VALUES(?,?,?,?,?,?,?,?)",
             (row["id"],action,actor,note,canonical(self.snapshot(before)) if before else None,canonical(self.snapshot(row)),row["updated_at"],row["version"]))
@@ -97,7 +101,7 @@ class Desk:
         from .triage import suggest
         payload=request.model_dump()
         prediction=suggest(payload["title"],payload["description"],payload["impact"])
-        priority=prediction["priority"];response,resolution=POLICY[priority]
+        priority=prediction["priority"]
         now=self.clock();t=stamp(now)
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -111,8 +115,10 @@ class Desk:
             if existing:
                 if existing["request_sha"]!=sha:raise Problem(409,"Reference already used for another request.")
                 return self.public(dict(existing),now),False
-            cursor=db.execute("""INSERT INTO tickets(client_ref,request_sha,team,created_by,title,description,impact,suggested,category,priority,sla_priority,status,created_at,updated_at,version,response_due,resolution_due) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-              (payload["client_ref"],sha,team,user["username"],payload["title"],payload["description"],payload["impact"],canonical(prediction),prediction["category"],priority,priority,"Open",t,t,1,stamp(now+timedelta(minutes=response)),stamp(now+timedelta(minutes=resolution))))
+            revision, durations = policies.get(db, team)
+            response,resolution = durations[priority]
+            cursor=db.execute("""INSERT INTO tickets(client_ref,request_sha,team,created_by,title,description,impact,suggested,category,priority,sla_priority,status,created_at,updated_at,version,response_due,resolution_due,sla_policy_revision) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+              (payload["client_ref"],sha,team,user["username"],payload["title"],payload["description"],payload["impact"],canonical(prediction),prediction["category"],priority,priority,"Open",t,t,1,stamp(now+timedelta(minutes=response)),stamp(now+timedelta(minutes=resolution)),revision))
             row=self.get(db,cursor.lastrowid)
             self.event(db,row,"created",user["username"],"Initial local triage suggestion")
             return self.public(row,now),True
@@ -161,7 +167,8 @@ class Desk:
                 if not changes:raise Problem(422,"Select a different category or priority.")
                 # Baseline SLA is immutable; increasing urgency can tighten, never extend.
                 if "priority" in changes:
-                    response,resolution=POLICY[changes["priority"]]
+                    _, durations=policies.get(db,row["team"],row["sla_policy_revision"])
+                    response,resolution=durations[changes["priority"]]
                     created=date(row["created_at"])
                     for key,duration in (("response_due",response),("resolution_due",resolution)):
                         changes[key]=min(row[key],stamp(created+timedelta(minutes=duration)))
@@ -173,6 +180,9 @@ class Desk:
             elif action=="reopen":
                 if row["status"]!="Resolved" or not note:raise Problem(409,"Only resolved incidents with a reopen reason may reopen.")
                 changes={"status":"In progress","resolved_at":None}
+                candidate=db.execute("SELECT 1 FROM accounts WHERE username=? AND active=1 AND role IN ('admin','agent') AND (team=? OR role='admin')",(row["assignee"],row["team"])).fetchone()
+                if not candidate:
+                    changes.update(status="Acknowledged",assignee=actor)
             elif action=="close":
                 if row["status"]!="Resolved" or not note:raise Problem(409,"Only resolved incidents with a close note may close.")
                 changes={"status":"Closed","closed_at":t}

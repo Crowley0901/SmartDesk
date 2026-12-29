@@ -1,6 +1,6 @@
 # SmartDesk v2 | Service Operations
 
-**Alpha 6 · Authenticated operations and searchable incident queues.** A service desk for fictional internal support incidents with explainable English/Spanish triage, auditable human decisions, and service-level clocks. The original public SmartDesk v1 remains unchanged.
+**Alpha 7 · Team membership and versioned service-level policies.** A service desk for fictional internal support incidents with explainable English/Spanish triage, auditable human decisions, and service-level clocks. The original public SmartDesk v1 remains unchanged.
 
 ## Verified browser screenshots (alpha 3)
 
@@ -15,6 +15,14 @@ Support teams must acknowledge requests, route them, manage handoffs and resolve
 ## Searchable incident queue (alpha 6)
 
 Filter by status, priority, team (administrator only) and literal Unicode text in title or description. Exact numeric or INC-style identifiers are also accepted. Each request checks team scope before counting or selecting records. The page uses the existing SLA ranking and a deterministic ID tie-breaker, with consistent count and records in one SQLite read transaction. The interface fetches 20 incidents at a time; metrics represent the entire authorized scope, not the filtered page. Results can shift between pages when incidents change. The legacy list and metrics endpoints remain compatible.
+
+## Team membership and versioned SLA policies (alpha 7)
+
+Administrators can edit another account’s team and role. Changes require the directory’s expected membership, revoke existing sessions, and cannot strand assigned active incidents. Reopening a resolved incident whose former assignee no longer has access returns it to Acknowledged under the reopening agent.
+
+Each team can configure first-response and resolution targets for Critical, High and Normal priority, measured in elapsed minutes. The API validates deadline order and an expected policy revision. Revisions are append-only, and each new incident captures its team's current revision; existing incidents and duplicate creation requests retain their original targets. Reclassification uses that captured revision and can only tighten deadlines. Existing authenticated databases receive an additive revision column defaulting to the original policy (revision zero). Back up before upgrading. A policy update records an administration event with actor and reason. No external notification scheduler or business-hour calendar is implied.
+
+In **Administration**, select **Edit membership** beside an account or **SLA policy** beside a team. Both operations are restricted to administrators.
 
 ## Architecture
 
@@ -36,6 +44,7 @@ flowchart LR
 | desk/service.py | Idempotent ticket creation, versioned state changes, SLA calculation, audit and queue ordering |
 | desk/api.py | Validated FastAPI routes, session handling and security headers |
 | desk/auth.py, desk/manage.py, desk/administration.py | Account provisioning, hashed credentials, revocable sessions, team access and administration history |
+| desk/policies.py | Append-only team SLA revisions and prospective policy validation |
 | desk/escalation.py | Durable, idempotent SLA breach detection and transactional inbox delivery |
 | static/ | Browser workspace for incident creation, queue, SLA clocks, actions and events |
 | desk/evaluate.py | Reproducible synthetic evaluation |
@@ -64,7 +73,7 @@ After bootstrap, sign in as an administrator and open **Administration**. Create
 
 - Resetting a password or changing activation revokes every session for that account. Re-enabling does not restore old sessions. A concurrent sign-in cannot issue a session using a password that has just been reset.
 - Web administrators cannot disable themselves. Web and CLI refuse to disable the last active administrator or an account with assigned active incidents until those incidents are handed off.
-- Team and role are fixed at creation in this release to preserve authorization boundaries and ticket history. No self-service recovery, emailed passwords, identity-provider integration or mandatory first-login password rotation is implemented. Do not use real credentials or share them in logs.
+- Team and role can be changed by another administrator with the safeguards described above. No self-service recovery, emailed passwords, identity-provider integration or mandatory first-login password rotation is implemented. Do not use real credentials or share them in logs.
 - The existing authenticated alpha.3 schema gains an additive administration history table at startup. Older unauthenticated databases remain unsupported. Back up before upgrading.
 - Offline recovery is available to an operator with direct access to the database (stop the local service first; credentials are entered at a prompt):
 
@@ -183,4 +192,4 @@ python -m unittest discover -s e2e -v
 
 ## Scope and next milestones
 
-This is a local development alpha with authenticated roles and team boundaries. It does **not** send external notifications, support per-user read state, provide an immutable/tamper-evident event store or establish production readiness. Keep the server bound to loopback and use only invented incidents. SQLite data exists only in the configured local database. The queue uses bounded SQL pages and scoped aggregate metrics; case-folded substring search scans matching rows and offset pages can shift as incidents change. High-volume workloads have not been benchmarked. Security classification is merely a suggestion, not incident-response advice. Next increments: self-service recovery with verified identity, team/role lifecycle policies, indexed full-text search and background checks, policy versioning, external delivery retry adapters, business-hour calendars, and independent evaluation. No paid software or cloud account is required after dependency installation.
+This is a local development alpha with authenticated roles and team boundaries. It does **not** send external notifications, support per-user read state, provide an immutable/tamper-evident event store or establish production readiness. Keep the server bound to loopback and use only invented incidents. SQLite data exists only in the configured local database. The queue uses bounded SQL pages and scoped aggregate metrics; case-folded substring search scans matching rows and offset pages can shift as incidents change. High-volume workloads have not been benchmarked. Security classification is merely a suggestion, not incident-response advice. Next increments: self-service recovery with verified identity, indexed full-text search and background checks, external delivery retry adapters, business-hour calendars, and independent evaluation. No paid software or cloud account is required after dependency installation.
