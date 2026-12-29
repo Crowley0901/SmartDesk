@@ -129,6 +129,58 @@ class Browser(unittest.TestCase):
         p.reload()
         expect(card.locator(".tag")).to_have_text("read")
         self.assertFalse(self.errors)
+    def test_knowledge_publication_and_historical_link(self):
+        self.new("Fictional printer spooler incident","Zirconium spooler recovery required for the test.")
+        p=self.page
+        p.get_by_role("button",name="Knowledge base",exact=True).click()
+        p.get_by_role("button",name="+ New article",exact=True).click()
+        dialog=p.locator("#kb-editor")
+        for label,value in (("Article ID","KB-BROWSER"),("Article title","Printer spooler recovery"),
+                            ("English search terms","zirconium printer spooler recovery"),
+                            ("Spanish search terms","cola impresora recuperación"),
+                            ("Support guidance","Inspect the fictional print queue and record its current state."),
+                            ("Revision reason","Publish the browser test procedure.")):
+            dialog.get_by_label(label,exact=True).fill(value)
+        dialog.get_by_label("Article category",exact=True).select_option("Hardware")
+        dialog.get_by_role("button",name="Publish revision",exact=True).click()
+        expect(p.locator("#kb-status")).to_contain_text("Saved KB-BROWSER revision 1")
+        expect(p.locator("#kb-detail")).to_contain_text("Printer spooler recovery")
+        expect(p.locator("#kb-detail")).to_contain_text("Revision history")
+        p.get_by_role("button",name="Link knowledge article",exact=True).click()
+        link=p.locator("#kb-link-dialog")
+        link.get_by_label("Find published article").fill("KB-BROWSER")
+        link.get_by_role("button",name="Search articles").click()
+        link.get_by_role("button",name="Choose article KB-BROWSER").click()
+        link.get_by_label("Link reason").fill("Used the documented troubleshooting procedure.")
+        link.get_by_role("button",name="Attach revision").click()
+        expect(p.locator("#detail")).to_contain_text("KB-BROWSER · Revision 1")
+        expect(p.locator("#detail")).to_contain_text("knowledge_linked")
+        p.locator("#kb-detail").get_by_role("button",name="New revision").click()
+        dialog.get_by_label("Support guidance",exact=True).fill("Review the new fictional printer procedure.")
+        dialog.get_by_label("Revision reason",exact=True).fill("Update the troubleshooting steps.")
+        dialog.get_by_role("button",name="Publish revision",exact=True).click()
+        expect(p.locator("#kb-status")).to_contain_text("Saved KB-BROWSER revision 2")
+        expect(p.locator("#kb-detail")).to_contain_text("Revision 1 · published")
+        expect(p.locator("#kb-detail")).to_contain_text("Revision 2 · published")
+        if os.getenv("SMARTDESK_SCREENSHOTS"):
+            root=Path(os.environ["SMARTDESK_SCREENSHOTS"]);root.mkdir(parents=True,exist_ok=True)
+            p.locator("#kb-panel").screenshot(path=str(root/"knowledge-base.png"))
+        p.get_by_role("button",name="Knowledge base",exact=True).click()
+        p.locator("#detail summary").filter(has_text="KB-BROWSER · Revision 1").click()
+        expect(p.locator("#detail")).to_contain_text("Inspect the fictional print queue")
+        self.capture("knowledge-linked.png")
+        self.assertFalse(self.errors)
+
+    def test_knowledge_mobile_viewer(self):
+        p=self.page;p.set_viewport_size({"width":390,"height":844});p.goto(self.url);self.signin("viewer")
+        p.get_by_role("button",name="Knowledge base",exact=True).click()
+        p.get_by_role("button",name="View article KB-101").click()
+        expect(p.locator("#kb-detail")).to_contain_text("Account locked")
+        expect(p.locator("#kb-new")).to_be_hidden()
+        expect(p.get_by_role("button",name="New revision",exact=True)).to_have_count(0)
+        self.assertEqual(p.evaluate("document.documentElement.scrollWidth"),390)
+        self.assertFalse(self.errors)
+
     def test_mobile_bilingual_triage(self):
         self.page.set_viewport_size({"width":390,"height":844})
         self.new("Cuenta bloqueada","No puedo iniciar sesión con mi contraseña.")

@@ -8,7 +8,7 @@ import hashlib
 import json
 import sqlite3
 import re
-from . import escalation, auth, policies
+from . import escalation, auth, policies, knowledge
 
 POLICY=policies.DEFAULT
 CATEGORIES=("Access","Network","Hardware","Software","Security","General")
@@ -73,9 +73,11 @@ class Desk:
             from . import administration
             db.executescript(administration.SCHEMA)
             db.executescript(policies.SCHEMA)
+            db.executescript(knowledge.SCHEMA)
             db.execute("BEGIN IMMEDIATE")
             if "sla_policy_revision" not in {r["name"] for r in db.execute("PRAGMA table_info(tickets)")}:
                 db.execute("ALTER TABLE tickets ADD COLUMN sla_policy_revision INTEGER NOT NULL DEFAULT 0")
+            knowledge.seed(db,stamp(self.clock()))
     @contextmanager
     def connect(self):
         db=sqlite3.connect(self.path,timeout=10)
@@ -103,8 +105,6 @@ class Desk:
     def create(self,request,token):
         from .triage import suggest
         payload=request.model_dump()
-        prediction=suggest(payload["title"],payload["description"],payload["impact"])
-        priority=prediction["priority"]
         now=self.clock();t=stamp(now)
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -118,6 +118,8 @@ class Desk:
             if existing:
                 if existing["request_sha"]!=sha:raise Problem(409,"Reference already used for another request.")
                 return self.public(dict(existing),now),False
+            prediction=suggest(payload["title"],payload["description"],payload["impact"],knowledge.published_corpus(db))
+            priority=prediction["priority"]
             revision, durations = policies.get(db, team)
             response,resolution = durations[priority]
             cursor=db.execute("""INSERT INTO tickets(client_ref,request_sha,team,created_by,title,description,impact,suggested,category,priority,sla_priority,status,created_at,updated_at,version,response_due,resolution_due,sla_policy_revision) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
@@ -137,7 +139,28 @@ class Desk:
                 for key in ("before_state","after_state"):
                     if d[key]:d[key]=json.loads(d[key])
                 events.append(d)
-            return {**self.public(row,self.clock()),"events":events}
+            return {**self.public(row,self.clock()),"events":events,"knowledge_links":knowledge.linked(db,ident)}
+    def link_knowledge(self,ident,request,token):
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            user=auth.require(db,token,("admin","agent"))
+            row=self.get(db,ident)
+            auth.scope(user,row["team"])
+            if row["version"]!=request.expected_version:
+                raise Problem(409,"Stale ticket version; refresh before linking.")
+            if row["status"]=="Closed":raise Problem(409,"Closed incidents are immutable.")
+            knowledge.validate_link(db,ident,request.article_id,request.article_revision)
+            now=self.clock();t=stamp(now)
+            if date(row["updated_at"])>now:raise Problem(409,"System clock moved backwards.")
+            version=row["version"]+1
+            db.execute("UPDATE tickets SET version=?,updated_at=? WHERE id=?",(version,t,ident))
+            updated=self.get(db,ident)
+            self.event(db,updated,"knowledge_linked",user["username"],
+                       f"{request.article_id} revision {request.article_revision}: {request.note}",row)
+            db.execute("""INSERT INTO incident_knowledge(ticket_id,article_id,article_revision,ticket_version,actor,note,linked_at)
+                VALUES(?,?,?,?,?,?,?)""",(ident,request.article_id,request.article_revision,version,user["username"],request.note,t))
+            escalation.detect(db,updated,now,stamp)
+            return {**self.public(updated,now),"knowledge_links":knowledge.linked(db,ident)}
     def change(self,ident,request,token):
         p=request.model_dump()
         with self.connect() as db:

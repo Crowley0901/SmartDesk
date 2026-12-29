@@ -23,20 +23,34 @@ SECURITY=re.compile(r"\b(phishing|ransomware|malware|compromised account|cuenta 
 def normalize(text):
     return "".join(c for c in unicodedata.normalize("NFKD",text.lower()) if not unicodedata.combining(c))
 
-def suggest(title,description,impact):
+def suggest(title,description,impact,articles=None):
     query=normalize(title+" "+description)
-    scores=cosine_similarity(VEC.transform([query]),DOCS)[0]
-    ranking=sorted(range(len(ARTICLES)),key=lambda i:(-scores[i],ARTICLES[i][0]))
-    top=ranking[0];best=float(scores[top])
-    alternative=max((float(scores[i]) for i in ranking if ARTICLES[i][1]!=ARTICLES[top][1]),default=0)
+    corpus=ARTICLES if articles is None else articles
+    if corpus:
+        if articles is None:
+            vectorizer,docs=VEC,DOCS
+        else:
+            vectorizer=TfidfVectorizer(strip_accents="unicode",lowercase=True,ngram_range=(1,2),sublinear_tf=True)
+            try:
+                docs=vectorizer.fit_transform([" ".join(a[2:5]) for a in corpus])
+            except ValueError as exc:
+                if "empty vocabulary" not in str(exc):raise
+                corpus=[]
+        if corpus:
+            scores=cosine_similarity(vectorizer.transform([query]),docs)[0]
+            ranking=sorted(range(len(corpus)),key=lambda i:(-scores[i],corpus[i][0]))
+            top=ranking[0];best=float(scores[top])
+            alternative=max((float(scores[i]) for i in ranking if corpus[i][1]!=corpus[top][1]),default=0)
+    if not corpus:
+        ranking=[];best=alternative=0.0;top=None
     margin=best-alternative
     security=bool(SECURITY.search(query))
     abstain=best<0.18 or margin<0.035
-    category="Security" if security else ("General" if abstain else ARTICLES[top][1])
+    category="Security" if security else ("General" if abstain else corpus[top][1])
     priority="Critical" if security or impact=="organization" else ("High" if impact=="team" else "Normal")
     reasons=["explicit security phrase"] if security else (["low similarity or ambiguous category"] if abstain else ["top knowledge article and category margin"])
     reasons.append("reported impact: "+impact)
     return {"category":category,"priority":priority,"abstained":abstain and not security,
             "top_similarity":round(best,4),"category_margin":round(margin,4),"reasons":reasons,
-            "matches":[{"id":a[0],"category":a[1],"title":a[2],"similarity":round(float(scores[i]),4),"guidance":a[5]}
-                       for i in ranking[:3] if scores[i]>=0.08 for a in [ARTICLES[i]]]}
+            "matches":[{"id":a[0],"category":a[1],"title":a[2],"similarity":round(float(scores[i]),4),"guidance":a[5],**({"revision":a[6]} if len(a)>6 else {})}
+                       for i in ranking[:3] if scores[i]>=0.08 for a in [corpus[i]]]}

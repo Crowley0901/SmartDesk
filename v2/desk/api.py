@@ -12,8 +12,8 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel,ConfigDict,Field,StringConstraints,model_validator
 from typing import Annotated
-from .service import Desk,Problem
-from . import auth,administration,policies
+from .service import Desk,Problem,stamp
+from . import auth,administration,policies,knowledge
 from .triage import suggest
 ROOT=Path(__file__).resolve().parents[1]
 Text=Annotated[str,StringConstraints(strip_whitespace=True,min_length=4,max_length=120)]
@@ -60,6 +60,23 @@ class PasswordReset(BaseModel):
 Category=Literal["Access","Network","Hardware","Software","Security","General"]
 Priority=Literal["Critical","High","Normal"]
 Status=Literal["Open","Acknowledged","In progress","Resolved","Closed"]
+ArticleId=Annotated[str,StringConstraints(pattern=r"^KB-[A-Z0-9][A-Z0-9-]{1,27}$")]
+class KnowledgeRevision(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    expected_revision:int=Field(strict=True,ge=0,le=2**63-2)
+    category:Category
+    title:Text
+    english:Annotated[str,StringConstraints(strip_whitespace=True,min_length=4,max_length=1200)]
+    spanish:Annotated[str,StringConstraints(strip_whitespace=True,min_length=4,max_length=1200)]
+    guidance:Annotated[str,StringConstraints(strip_whitespace=True,min_length=8,max_length=2000)]
+    state:Literal["published","archived"]="published"
+    reason:Annotated[str,StringConstraints(strip_whitespace=True,min_length=4,max_length=300)]
+class KnowledgeLink(BaseModel):
+    model_config=ConfigDict(extra="forbid")
+    expected_version:int=Field(strict=True,ge=1,le=2**63-2)
+    article_id:ArticleId
+    article_revision:int=Field(strict=True,ge=1,le=2**63-1)
+    note:Annotated[str,StringConstraints(strip_whitespace=True,min_length=4,max_length=700)]
 class Ticket(BaseModel):
     model_config=ConfigDict(extra="forbid")
     client_ref:Annotated[str,StringConstraints(pattern=r"^[A-Za-z0-9_.-]{8,80}$")]
@@ -89,7 +106,7 @@ def create_app(path=None,clock=None,*,testing=False):
         args=[path or os.getenv("SMARTDESK_V2_DB",str(ROOT/"smartdesk-auth.sqlite3"))]
         app.state.desk=Desk(*args,**({"clock":clock} if clock else {}))
         yield
-    app=FastAPI(title="SmartDesk v2 | Service Operations",version="2.0.0a8",lifespan=lifespan)
+    app=FastAPI(title="SmartDesk v2 | Service Operations",version="2.0.0a9",lifespan=lifespan)
     app.mount("/static",StaticFiles(directory=ROOT/"static"),name="static")
     @app.exception_handler(Problem)
     async def error(request:Request,exc:Problem):return JSONResponse({"detail":str(exc)},status_code=exc.code)
@@ -235,7 +252,38 @@ def create_app(path=None,clock=None,*,testing=False):
     @app.get("/api/health")
     def health():return {"status":"ok","environment":"local authenticated workspace"}
     @app.post("/api/triage")
-    def triage(payload:Ticket,token=Depends(session)):return suggest(payload.title,payload.description,payload.impact)
+    def triage(payload:Ticket,token=Depends(session)):
+        with app.state.desk.connect() as db:
+            db.execute("BEGIN")
+            auth.require(db,token)
+            return suggest(payload.title,payload.description,payload.impact,knowledge.published_corpus(db))
+
+    @app.get("/api/kb")
+    def kb_catalog(search:str|None=Query(None,max_length=120),include_archived:bool=False,
+                   limit:int=Query(25,ge=1,le=100),offset:int=Query(0,ge=0,le=250),token=Depends(session)):
+        with app.state.desk.connect() as db:
+            db.execute("BEGIN")
+            user=auth.require(db,token,("admin",) if include_archived else None)
+            return knowledge.catalog(db,search,include_archived,limit,offset,include_audit=user["role"]=="admin")
+
+    @app.get("/api/kb/{ident}/history")
+    def kb_history(ident:ArticleId,before:int|None=Query(None,ge=1,le=2**63-1),
+                   limit:int=Query(25,ge=1,le=100),token=Depends(session)):
+        with app.state.desk.connect() as db:
+            db.execute("BEGIN")
+            auth.require(db,token,("admin",))
+            return knowledge.history(db,ident,before,limit)
+
+    @app.post("/api/kb/{ident}/revisions",status_code=201)
+    def kb_publish(ident:ArticleId,payload:KnowledgeRevision,token=Depends(session)):
+        with app.state.desk.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            user=auth.require(db,token,("admin",))
+            return knowledge.publish(db,ident,payload.model_dump(),user["username"],stamp(app.state.desk.clock()))
+
+    @app.post("/api/tickets/{ident}/knowledge",status_code=201)
+    def link_knowledge(ident:Annotated[int,ApiPath(ge=1,le=2**63-1)],payload:KnowledgeLink,token=Depends(session)):
+        return app.state.desk.link_knowledge(ident,payload,token)
     @app.post("/api/tickets",status_code=201)
     def new(payload:Ticket,response:Response,token=Depends(session)):
         item,created=app.state.desk.create(payload,token)

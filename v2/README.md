@@ -1,6 +1,6 @@
 # SmartDesk v2 | Service Operations
 
-**Alpha 8 · Scoped incident and SLA export, team membership and versioned service-level policies.** A service desk for fictional internal support incidents with explainable English/Spanish triage, auditable human decisions, and service-level clocks. The original public SmartDesk v1 remains unchanged.
+**Alpha 9 · Versioned knowledge management, scoped incident evidence and local bilingual retrieval.** A service desk for fictional internal support incidents with explainable English/Spanish triage, auditable human decisions, and service-level clocks. The original public SmartDesk v1 remains unchanged.
 
 ## Verified browser screenshots (alpha 3)
 
@@ -11,6 +11,14 @@
 ## What problem does it solve?
 
 Support teams must acknowledge requests, route them, manage handoffs and resolve issues against deadlines. A classification suggestion alone cannot deliver that workflow. SmartDesk stores the original recommendation, a controlled ticket lifecycle, agent decisions and immutable initial deadlines, so the application can surface overdue work without rewriting history.
+
+## Versioned support knowledge (alpha 9)
+
+Open **Knowledge base** to search the shared directory of support procedures by ID, title, category or literal keywords. The ten built-in articles are seeded once at revision 1. Administrators can publish a new article, edit its English/Spanish terms, category and guidance, or archive/republish it. Every change appends a revision with actor, reason and UTC timestamp; stale writes and no-op publications are rejected. Existing authenticated databases gain the knowledge tables at startup without overwriting tickets or previously archived articles. Back up before upgrading.
+
+New incident triage uses only the latest published revisions in a single local transaction. The stored suggestion retains the exact retrieved revision and guidance; retries and previous incidents never change when an article is edited or archived. Administrators and agents can link a currently published revision to an incident in their authorized teams. Linking increments the incident version and writes an audit event atomically. A later edit or archive does not alter the linked guidance. Viewers can read published articles and scoped linked evidence, but cannot edit or attach anything.
+
+The directory is shared across all teams: never publish confidential incident or customer details. It is bounded to 250 article IDs and 50 links per incident. Archived content and the full history are available only to administrators, except for exact historical revisions already linked within an authorized incident. This is a local portfolio workflow, not a compliance-grade document approval or tamper-evident system.
 
 ## Searchable incident queue (alpha 6)
 
@@ -36,6 +44,8 @@ In **Administration**, select **Edit membership** beside an account or **SLA pol
 flowchart LR
     A[Incident form] --> B[FastAPI]
     B --> C[Local bilingual TF-IDF]
+    K[(Published KB revisions)] --> C
+    F --> K
     C --> D[Suggestion and evidence]
     D --> E[Human review]
     E --> F[Versioned lifecycle transaction]
@@ -50,6 +60,7 @@ flowchart LR
 | desk/service.py | Idempotent ticket creation, versioned state changes, SLA calculation, audit and queue ordering |
 | desk/api.py | Validated FastAPI routes, session handling and security headers |
 | desk/auth.py, desk/manage.py, desk/administration.py | Account provisioning, hashed credentials, revocable sessions, team access and administration history |
+| desk/knowledge.py | Shared published catalogue, append-only article revisions and immutable incident links |
 | desk/policies.py | Append-only team SLA revisions and prospective policy validation |
 | desk/escalation.py | Durable, idempotent SLA breach detection and transactional inbox delivery |
 | static/ | Browser workspace for incident creation, queue, SLA clocks, actions and events |
@@ -104,6 +115,9 @@ python -m desk.manage disable agent01
 | Permission | Admin | Agent | Viewer |
 |---|---|---|---|
 | Queue, details, metrics and inbox | All teams | Own team | Own team |
+| Read current published knowledge | Yes | Yes | Yes |
+| Publish/archive and revision history | Yes | No | No |
+| Attach published knowledge revision | All teams | Own team | No |
 | Create incidents | Any team | Own team | No |
 | Acknowledge/classify/assign/note/resolve/close | All teams | Own team; assigned agent required to start/resolve | No |
 | Scan and deliver escalation inbox | Yes | No | No |
@@ -155,7 +169,7 @@ A deadline breach is more than a number on the dashboard. The inbox persists the
 
 ### Local NLP
 
-The ten curated English/Spanish KB documents define keyword retrieval via TF-IDF/cosine similarity. Low similarity or ambiguous category margin returns General and an abstention flag; impact/security phrase rules are explicit. The UI retains article IDs and conservative guidance. No external API or paid key; similarity is not calibrated confidence.
+The current published English/Spanish KB revisions define keyword retrieval via TF-IDF/cosine similarity, starting with ten curated built-in articles. Low similarity or ambiguous category margin returns General and an abstention flag; impact/security phrase rules are explicit. The UI retains article IDs, exact revisions and conservative guidance. No external API or paid key; similarity is not calibrated confidence.
 
 ```sh
 python -m desk.evaluate
@@ -177,6 +191,10 @@ The [16 labeled synthetic smoke cases](examples/evaluation.json) and [recorded e
 | POST /api/tickets/{id}/actions | Version-checked lifecycle or review action |
 | GET /api/queue/export.csv?search=VPN&priority=High | Authorized CSV snapshot of all matching incident/SLA metadata (max. 5,000) |
 | GET /api/metrics | Queue counts and active overdue escalations |
+| GET /api/kb?search=...&limit=25&offset=0 | Published catalogue; admins can include archives |
+| GET /api/kb/{id}/history?before=N | Admin-only paginated immutable revisions |
+| POST /api/kb/{id}/revisions | Admin publish/archive with expected revision |
+| POST /api/tickets/{id}/knowledge | Attach exact published revision with expected ticket version |
 | GET /api/escalations?limit=20&before=ID | Persistent escalation inbox; exclusive ID cursor |
 | POST /api/escalations/scan | Detect overdue and late-completed clocks |
 | POST /api/escalations/deliver?limit=100 | Transactionally deliver pending events locally |
