@@ -2,7 +2,11 @@
 
 **Alpha 9 · Versioned knowledge management, scoped incident evidence and local bilingual retrieval.** A service desk for fictional internal support incidents with explainable English/Spanish triage, auditable human decisions, and service-level clocks. The original public SmartDesk v1 remains unchanged.
 
-## Verified browser screenshots (alpha 3)
+## Verified browser screenshots
+
+![Versioned knowledge base](docs/screenshots/knowledge-base.png)
+
+[Linked historical revision and incident audit](docs/screenshots/knowledge-linked.png) · captured in the Alpha 9 browser run with fictional records.
 
 ![Incident lifecycle](docs/screenshots/incident-lifecycle.png)
 
@@ -208,6 +212,8 @@ python -m pip install -r requirements-browser.txt
 python -m playwright install chromium
 python -m unittest discover -s e2e -v
 ```
+
+[Alpha.9 GitHub Actions](https://github.com/Crowley0901/SmartDesk/actions/runs/52602977992) passed **82 API/service/NLP tests and ten Chromium workflows (92 distinct checks)**. The new checks cover append-only publication, optimistic revision conflicts, archived-content visibility, scoped links, preserved historical guidance, additive migration, concurrent requests, a complete browser publication/linking workflow, and mobile viewer access.
 
 [Alpha.8 GitHub Actions](https://github.com/Crowley0901/SmartDesk/actions/runs/52424355943) passed **70 API/service/NLP tests and eight Chromium workflows (78 distinct checks)**. The new checks cover export authorization, cross-team denial, filtered exports beyond a single page, current SLA state, private-field exclusion, export limits, revoked sessions and an actual browser CSV download.
 
