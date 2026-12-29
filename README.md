@@ -5,11 +5,11 @@ A portfolio project demonstrating a service desk with a completely local, free N
 
 ## Latest engineering milestone — v2
 
-**[SmartDesk 2.0 — Service Operations](https://github.com/Crowley0901/SmartDesk/tree/v2/service-operations/v2)** · Alpha 6, separate local development application.
+**[SmartDesk 2.0 — Service Operations](https://github.com/Crowley0901/SmartDesk/tree/v2/service-operations/v2)** · Alpha 7, separate local development application.
 
-Authenticated incident lifecycle, team-scoped permissions, bilingual triage, SLA tracking, escalation inbox, account administration, search, filtering, ranked pagination and scoped metrics.
+Authenticated incident lifecycle, team-scoped permissions, bilingual triage, SLA tracking, escalation inbox, account administration, search, filtering, ranked pagination, scoped metrics, guarded account membership changes and versioned team SLA policies.
 
-**Verification:** 62 passing checks (56 API/service/NLP, 6 Chromium). [View successful CI run](https://github.com/Crowley0901/SmartDesk/actions/runs/52412243855).
+**Verification:** 71 passing checks (64 API/service/NLP, 7 Chromium). [View successful CI run](https://github.com/Crowley0901/SmartDesk/actions/runs/52417058340).
 
 [Architecture, setup and limitations](https://github.com/Crowley0901/SmartDesk/tree/v2/service-operations/v2#architecture) · [Source code](https://github.com/Crowley0901/SmartDesk/tree/v2/service-operations/v2) · [Browser captures](https://github.com/Crowley0901/SmartDesk/tree/v2/service-operations/v2/docs/screenshots) · [Development pull request](https://github.com/Crowley0901/SmartDesk/pull/1)
 
