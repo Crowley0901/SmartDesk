@@ -3,6 +3,20 @@ A portfolio project demonstrating a service desk with a completely local, free N
 
 **[Launch the live SmartDesk demo](https://smartdesk-f25s.onrender.com)** · Fictional data; the free service may take a moment to wake up.
 
+## Latest engineering milestone — v2
+
+**[SmartDesk 2.0 — Service Operations](https://github.com/Crowley0901/SmartDesk/tree/v2/service-operations/v2)** · Alpha 6, separate local development application.
+
+Authenticated incident lifecycle, team-scoped permissions, bilingual triage, SLA tracking, escalation inbox, account administration, search, filtering, ranked pagination and scoped metrics.
+
+**Verification:** 62 passing checks (56 API/service/NLP, 6 Chromium). [View successful CI run](https://github.com/Crowley0901/SmartDesk/actions/runs/52412243855).
+
+[Architecture, setup and limitations](https://github.com/Crowley0901/SmartDesk/tree/v2/service-operations/v2#architecture) · [Source code](https://github.com/Crowley0901/SmartDesk/tree/v2/service-operations/v2) · [Browser captures](https://github.com/Crowley0901/SmartDesk/tree/v2/service-operations/v2/docs/screenshots) · [Development pull request](https://github.com/Crowley0901/SmartDesk/pull/1)
+
+![SmartDesk 2.0 — Service Operations verified browser capture using fictional records](https://raw.githubusercontent.com/Crowley0901/SmartDesk/v2/service-operations/v2/docs/screenshots/incident-lifecycle.png)
+
+The live demonstration above is v1. The newer alpha remains local-only and has not been deployed as a production service.
+
 ## Screenshots
 
 Captured from the running application by the [automated browser tests](https://github.com/Crowley0901/SmartDesk/actions/runs/50920377604); all records are fictional.
