@@ -13,6 +13,8 @@ New in Alpha 8: team-scoped CSV reporting for all matching incident and SLA meta
 
 **Verification:** 78 passing checks (70 API/service/NLP, 8 Chromium). [View successful CI run](https://github.com/Crowley0901/SmartDesk/actions/runs/52424355943).
 
+The v2 incident/SLA CSV format is consumed by DataFlow's strict operational contract, with verified SLA reconciliation and incident-key publication. [Cross-project integration case study](https://github.com/Crowley0901/DataFlow/tree/v2/pipeline-workbench/v2#operational-data-interoperability-alpha-8) · [Integration CI](https://github.com/Crowley0901/DataFlow/actions/runs/52559490000).
+
 [Architecture, setup and limitations](https://github.com/Crowley0901/SmartDesk/tree/v2/service-operations/v2#architecture) · [Source code](https://github.com/Crowley0901/SmartDesk/tree/v2/service-operations/v2) · [Browser captures](https://github.com/Crowley0901/SmartDesk/tree/v2/service-operations/v2/docs/screenshots) · [Development pull request](https://github.com/Crowley0901/SmartDesk/pull/1)
 
 ![SmartDesk 2.0 — Service Operations verified browser capture using fictional records](https://raw.githubusercontent.com/Crowley0901/SmartDesk/v2/service-operations/v2/docs/screenshots/incident-lifecycle.png)
