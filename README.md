@@ -13,7 +13,7 @@ New in Alpha 9: administrators publish, revise and archive bilingual support art
 
 **Verification:** 92 passing checks (82 API/service/NLP, 10 Chromium). [View successful CI run](https://github.com/Crowley0901/SmartDesk/actions/runs/52602977992).
 
-The v2 incident/SLA CSV format is consumed by DataFlow's strict operational contract, with verified SLA reconciliation and incident-key publication. [Cross-project integration case study](https://github.com/Crowley0901/DataFlow/tree/v2/pipeline-workbench/v2#operational-data-interoperability-alpha-8) · [Integration CI](https://github.com/Crowley0901/DataFlow/actions/runs/52559490000).
+The v2 incident/SLA CSV format is consumed by DataFlow's strict operational contract, with verified SLA reconciliation and incident-key publication. [Cross-project integration case study](https://github.com/Crowley0901/DataFlow/tree/v2/pipeline-workbench/v2#operational-data-interoperability-alpha-8) · [Integration CI](https://github.com/Crowley0901/DataFlow/actions/runs/52603609233).
 
 [Architecture, setup and limitations](https://github.com/Crowley0901/SmartDesk/tree/v2/service-operations/v2#architecture) · [Source code](https://github.com/Crowley0901/SmartDesk/tree/v2/service-operations/v2) · [Browser captures](https://github.com/Crowley0901/SmartDesk/tree/v2/service-operations/v2/docs/screenshots) · [Development pull request](https://github.com/Crowley0901/SmartDesk/pull/1)
 
